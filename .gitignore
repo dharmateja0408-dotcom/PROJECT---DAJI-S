@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+
+# Logs
+*.log
+
+# Data and model artifacts
+*.db
+*.sqlite3
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.onnx
+
+# Temporary files
+tmp/
+temp/
