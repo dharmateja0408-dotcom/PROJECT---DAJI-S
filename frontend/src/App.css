@@ -765,3 +765,15 @@
     flex-direction: column;
   }
 }
+.backend-status.online .status-dot {
+  background: #48be85;
+}
+
+.backend-status.offline .status-dot {
+  background: #ef6262;
+  box-shadow: 0 0 9px #ef626260;
+}
+
+.backend-status.checking .status-dot {
+  background: #e9a35c;
+}

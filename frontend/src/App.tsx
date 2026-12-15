@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BackendStatus from "./components/BackendStatus";
 import {
   Activity,
   ArrowUpRight,
@@ -186,10 +187,7 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="system-status">
-            <span className="status-dot" />
-            Local development workspace
-          </div>
+  <BackendStatus />
           <div className="sidebar-version">DAJIS v0.1.0 · Preview</div>
         </div>
       </aside>
