@@ -27,6 +27,11 @@ class UserRegister(BaseModel):
         return value
 
 
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -35,3 +40,9 @@ class UserRead(BaseModel):
     full_name: str
     is_active: bool
     created_at: datetime
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int

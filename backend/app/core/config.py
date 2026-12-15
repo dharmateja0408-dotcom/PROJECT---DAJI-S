@@ -1,5 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -7,6 +9,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+
+    JWT_SECRET_KEY: str = Field(min_length=64)
+    JWT_ALGORITHM: Literal["HS256"] = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=20, gt=0, le=60)
+    JWT_ISSUER: str = "dajis-api"
+    JWT_AUDIENCE: str = "dajis-client"
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
