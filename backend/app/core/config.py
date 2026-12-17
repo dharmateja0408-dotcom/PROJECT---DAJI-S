@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "dajis-api"
     JWT_AUDIENCE: str = "dajis-client"
 
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, ge=1, le=90)
+    REFRESH_COOKIE_SECURE: bool = False
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",

@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import BackendStatus from "./components/BackendStatus";
+import { useAuth } from "./auth/AuthContext";
+
 import {
   Activity,
   ArrowUpRight,
@@ -10,6 +13,7 @@ import {
   Globe,
   LayoutDashboard,
   Lightbulb,
+  LogOut,
   Menu,
   MessageSquare,
   Package,
@@ -79,9 +83,27 @@ const categories = [
 ];
 
 const transactions = [
-  { id: "#TXN-1024", product: "Grocery essentials", date: "15 Dec, 10:42 AM", amount: "₹2,450", status: "Completed" },
-  { id: "#TXN-1023", product: "Beverages", date: "15 Dec, 10:18 AM", amount: "₹1,280", status: "Completed" },
-  { id: "#TXN-1022", product: "Dairy products", date: "15 Dec, 09:56 AM", amount: "₹860", status: "Completed" },
+  {
+    id: "#TXN-1024",
+    product: "Grocery essentials",
+    date: "15 Dec, 10:42 AM",
+    amount: "₹2,450",
+    status: "Completed",
+  },
+  {
+    id: "#TXN-1023",
+    product: "Beverages",
+    date: "15 Dec, 10:18 AM",
+    amount: "₹1,280",
+    status: "Completed",
+  },
+  {
+    id: "#TXN-1022",
+    product: "Dairy products",
+    date: "15 Dec, 09:56 AM",
+    amount: "₹860",
+    status: "Completed",
+  },
 ];
 
 const metrics = [
@@ -120,10 +142,25 @@ const metrics = [
 ];
 
 function App() {
+  const { activeBusiness, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const businessName = activeBusiness?.name ?? "Your business";
+
   const [activePage, setActivePage] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const isOverview = activePage === "Overview";
+
+  async function handleSignOut() {
+  try {
+    await signOut();
+  } catch (error) {
+    console.error("DAJIS server logout failed:", error);
+  } finally {
+    navigate("/login", { replace: true });
+  }
+}
 
   return (
     <div className="app-shell">
@@ -138,10 +175,12 @@ function App() {
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">D</div>
+
           <div>
             <div className="brand-name">DAJIS</div>
             <div className="brand-caption">RETAIL INTELLIGENCE</div>
           </div>
+
           <button
             className="mobile-close"
             onClick={() => setSidebarOpen(false)}
@@ -152,11 +191,15 @@ function App() {
         </div>
 
         <div className="business-selector">
-          <div className="business-icon">G</div>
-          <div className="business-info">
-            <span className="muted-label">DEMO BUSINESS</span>
-            <strong>GreenBasket Store</strong>
+          <div className="business-icon">
+            {businessName.charAt(0).toUpperCase()}
           </div>
+
+          <div className="business-info">
+            <span className="muted-label">YOUR BUSINESS</span>
+            <strong>{businessName}</strong>
+          </div>
+
           <ChevronDown size={16} />
         </div>
 
@@ -171,7 +214,9 @@ function App() {
                 return (
                   <button
                     key={item.name}
-                    className={`nav-item ${activePage === item.name ? "active" : ""}`}
+                    className={`nav-item ${
+                      activePage === item.name ? "active" : ""
+                    }`}
                     onClick={() => {
                       setActivePage(item.name);
                       setSidebarOpen(false);
@@ -187,8 +232,20 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-  <BackendStatus />
-          <div className="sidebar-version">DAJIS v0.1.0 · Preview</div>
+          <button
+            type="button"
+            className="sidebar-logout"
+            onClick={handleSignOut}
+          >
+            <LogOut size={17} />
+            <span>Sign out</span>
+          </button>
+
+          <BackendStatus />
+
+          <div className="sidebar-version">
+            DAJIS v0.1.0 · Preview
+          </div>
         </div>
       </aside>
 
@@ -213,7 +270,9 @@ function App() {
               <span className="status-dot" />
               Demo environment
             </div>
+
             <div className="topbar-divider" />
+
             <div className="date-label">
               <CalendarDays size={17} />
               <span>Last 30 days</span>
@@ -227,9 +286,16 @@ function App() {
             <>
               <section className="page-heading">
                 <div>
-                  <div className="eyebrow">YOUR BUSINESS AT A GLANCE</div>
+                  <div className="eyebrow">
+                    YOUR BUSINESS AT A GLANCE
+                  </div>
+
                   <h1>Business Overview</h1>
-                  <p>Monitor performance and discover opportunities in your retail business.</p>
+
+                  <p>
+                    Monitor performance and discover opportunities
+                    in your retail business.
+                  </p>
                 </div>
 
                 <div className="sample-badge">
@@ -246,19 +312,27 @@ function App() {
                     <article className="metric-card" key={metric.label}>
                       <div className="metric-top">
                         <span>{metric.label}</span>
+
                         <div className="metric-icon">
                           <Icon size={19} />
                         </div>
                       </div>
 
-                      <div className="metric-value">{metric.value}</div>
+                      <div className="metric-value">
+                        {metric.value}
+                      </div>
 
-                      <div className={`metric-change ${metric.positive ? "positive" : "warning"}`}>
+                      <div
+                        className={`metric-change ${
+                          metric.positive ? "positive" : "warning"
+                        }`}
+                      >
                         {metric.positive ? (
                           <ArrowUpRight size={15} />
                         ) : (
                           <Activity size={15} />
                         )}
+
                         <strong>{metric.change}</strong>
                         <span>{metric.description}</span>
                       </div>
@@ -274,14 +348,19 @@ function App() {
                       <h2>Sales Performance</h2>
                       <p>Illustrative daily revenue trend</p>
                     </div>
+
                     <span className="panel-tag">DEMO</span>
                   </div>
 
                   <div className="chart-summary">
                     <div>
-                      <span className="muted-label">SAMPLE REVENUE</span>
+                      <span className="muted-label">
+                        SAMPLE REVENUE
+                      </span>
+
                       <strong>₹4,82,000</strong>
                     </div>
+
                     <span className="trend-positive">
                       <ArrowUpRight size={16} /> 12.8%
                     </span>
@@ -291,16 +370,33 @@ function App() {
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={salesData}>
                         <defs>
-                          <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#f58235" stopOpacity={0.28} />
-                            <stop offset="100%" stopColor="#f58235" stopOpacity={0} />
+                          <linearGradient
+                            id="salesFill"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop
+                              offset="0%"
+                              stopColor="#f58235"
+                              stopOpacity={0.28}
+                            />
+
+                            <stop
+                              offset="100%"
+                              stopColor="#f58235"
+                              stopOpacity={0}
+                            />
                           </linearGradient>
                         </defs>
+
                         <CartesianGrid
                           stroke="#252b37"
                           strokeDasharray="4 5"
                           vertical={false}
                         />
+
                         <XAxis
                           dataKey="day"
                           axisLine={false}
@@ -308,6 +404,7 @@ function App() {
                           tick={{ fill: "#858d9c", fontSize: 11 }}
                           dy={10}
                         />
+
                         <YAxis
                           axisLine={false}
                           tickLine={false}
@@ -315,6 +412,7 @@ function App() {
                           tickFormatter={(value) => `₹${value / 1000}k`}
                           width={48}
                         />
+
                         <Tooltip
                           contentStyle={{
                             background: "#171c27",
@@ -327,13 +425,18 @@ function App() {
                             "Sales",
                           ]}
                         />
+
                         <Area
                           type="monotone"
                           dataKey="sales"
                           stroke="#f58235"
                           strokeWidth={2.5}
                           fill="url(#salesFill)"
-                          activeDot={{ r: 5, fill: "#f58235", stroke: "#171c27" }}
+                          activeDot={{
+                            r: 5,
+                            fill: "#f58235",
+                            stroke: "#171c27",
+                          }}
                         />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -346,20 +449,27 @@ function App() {
                       <h2>Category Performance</h2>
                       <p>Sample sales distribution</p>
                     </div>
+
                     <span className="panel-tag">DEMO</span>
                   </div>
 
                   <div className="category-list">
                     {categories.map((category) => (
-                      <div className="category-item" key={category.name}>
+                      <div
+                        className="category-item"
+                        key={category.name}
+                      >
                         <div className="category-details">
                           <span>{category.name}</span>
                           <strong>{category.amount}</strong>
                         </div>
+
                         <div className="progress-track">
                           <div
                             className="progress-fill"
-                            style={{ width: `${category.percentage}%` }}
+                            style={{
+                              width: `${category.percentage}%`,
+                            }}
                           />
                         </div>
                       </div>
@@ -379,6 +489,7 @@ function App() {
                       <h2>Recent Transactions</h2>
                       <p>Example retail transactions</p>
                     </div>
+
                     <span className="panel-tag">DEMO</span>
                   </div>
 
@@ -391,14 +502,24 @@ function App() {
                     </div>
 
                     {transactions.map((transaction) => (
-                      <div className="table-row" key={transaction.id}>
+                      <div
+                        className="table-row"
+                        key={transaction.id}
+                      >
                         <div className="transaction-name">
                           <strong>{transaction.id}</strong>
                           <span>{transaction.product}</span>
                         </div>
-                        <span className="transaction-date">{transaction.date}</span>
+
+                        <span className="transaction-date">
+                          {transaction.date}
+                        </span>
+
                         <strong>{transaction.amount}</strong>
-                        <span className="completed-status">{transaction.status}</span>
+
+                        <span className="completed-status">
+                          {transaction.status}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -410,6 +531,7 @@ function App() {
                       <h2>DAJIS Intelligence</h2>
                       <p>Platform capabilities preview</p>
                     </div>
+
                     <div className="intelligence-icon">
                       <Brain size={19} />
                     </div>
@@ -419,11 +541,14 @@ function App() {
                     <div className="insight-symbol">
                       <Lightbulb size={21} />
                     </div>
+
                     <div>
                       <strong>Connected business intelligence</strong>
+
                       <p>
-                        DAJIS will combine sales, customer sentiment, market
-                        signals and predictions to support business decisions.
+                        DAJIS will combine sales, customer sentiment,
+                        market signals and predictions to support
+                        business decisions.
                       </p>
                     </div>
                   </div>
@@ -440,12 +565,16 @@ function App() {
               <div className="placeholder-icon">
                 <Activity size={30} />
               </div>
+
               <span className="eyebrow">DAJIS MODULE</span>
+
               <h1>{activePage}</h1>
+
               <p>
-                This module is part of the DAJIS architecture and will be
-                implemented in its development milestone.
+                This module is part of the DAJIS architecture and
+                will be implemented in its development milestone.
               </p>
+
               <button
                 className="primary-button"
                 onClick={() => setActivePage("Overview")}

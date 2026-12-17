@@ -777,3 +777,25 @@
 .backend-status.checking .status-dot {
   background: #e9a35c;
 }
+.sidebar-logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 14px;
+  border: 1px solid #263244;
+  border-radius: 8px;
+  background: transparent;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sidebar-logout:hover {
+  color: #fb923c;
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.08);
+}
