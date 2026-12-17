@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import BackendStatus from "./components/BackendStatus";
 import { useAuth } from "./auth/AuthContext";
+import TeamManagement from "./pages/TeamManagement";
 
 import {
   Activity,
@@ -560,6 +561,8 @@ function App() {
                 </article>
               </section>
             </>
+                    ) : activePage === "Settings" ? (
+            <TeamManagement />
           ) : (
             <section className="placeholder-page panel">
               <div className="placeholder-icon">
