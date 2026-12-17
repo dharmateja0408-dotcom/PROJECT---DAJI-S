@@ -37,3 +37,6 @@ build/
 # Temporary files
 tmp/
 temp/
+
+# Private uploaded business data
+/var/uploads/
