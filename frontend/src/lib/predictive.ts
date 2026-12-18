@@ -47,6 +47,7 @@ export interface PredictiveReadiness {
   stockout_adjusted_demand_ready: boolean;
   reorder_recommendations_ready: boolean;
   blockers: string[];
+  capability_limitations: string[];
   warnings: string[];
 }
 

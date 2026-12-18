@@ -619,6 +619,27 @@ export default function PredictiveIntelligence() {
             </section>
           )}
 
+          {readiness.capability_limitations.length > 0 && (
+            <section className="predictive-panel predictive-warnings">
+              <div className="predictive-panel-heading">
+                <div>
+                  <h2>Capability limitations</h2>
+                  <p>
+                    These capabilities are not enabled yet. They do not prevent
+                    revenue forecasting from running.
+                  </p>
+                </div>
+                <AlertTriangle size={19} />
+              </div>
+
+              <ul>
+                {readiness.capability_limitations.map((limitation, index) => (
+                  <li key={`${index}-${limitation}`}>{limitation}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {readiness.revenue_forecast_ready && forecast && (
             <>
               {forecast.forecast_status === "ready" && forecastMetric ? (

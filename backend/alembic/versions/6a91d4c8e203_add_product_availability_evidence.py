@@ -99,6 +99,26 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Protect imported availability data. The previous dataset-type
+    # constraint cannot be restored while availability batches exist.
+    bind = op.get_bind()
+    availability_batch_count = bind.scalar(
+        sa.text(
+            "SELECT COUNT(*) FROM import_batches "
+            "WHERE dataset_type = :dataset_type"
+        ),
+        {"dataset_type": "availability"},
+    )
+
+    if availability_batch_count:
+        raise RuntimeError(
+            "Cannot downgrade product availability migration: "
+            f"found {availability_batch_count} availability import batch(es). "
+            "Export the required data and explicitly remove the availability "
+            "batches and related evidence before retrying the downgrade. "
+            "No schema changes were made."
+        )
+
     op.drop_constraint(
         "ck_import_batches_dataset_type",
         "import_batches",

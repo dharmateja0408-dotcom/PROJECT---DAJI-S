@@ -43,4 +43,5 @@ class PredictiveReadinessRead(BaseModel):
     reorder_recommendations_ready: bool
 
     blockers: list[str]
+    capability_limitations: list[str]
     warnings: list[str]

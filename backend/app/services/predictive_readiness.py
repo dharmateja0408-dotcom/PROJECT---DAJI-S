@@ -192,7 +192,19 @@ def get_predictive_readiness(
     stockout_adjusted_demand_ready = False
     reorder_ready = False
 
+    # Only these blockers prevent revenue forecasting.
     blockers = []
+
+    # These limitations belong to separate predictive capabilities.
+    capability_limitations = [
+        "Stockout-adjusted demand forecasting is not enabled: availability "
+        "coverage, observation completeness, and the demand-correction "
+        "methodology still require validation.",
+        "Automated reorder recommendations are not enabled: validated "
+        "stockout-adjusted demand and complete product-planning inputs "
+        "are required.",
+    ]
+
     warnings = [
         "Sales coverage is a business owner/manager declaration. "
         "It is not independent proof of POS completeness.",
@@ -245,37 +257,31 @@ def get_predictive_readiness(
         )
 
     if products_without_snapshot:
-        blockers.append(
+        warnings.append(
             f"{products_without_snapshot} catalogue products have no "
-            "inventory snapshot."
+            "inventory snapshot. Current inventory is needed for reorder "
+            "planning, not revenue forecasting."
         )
 
     if stale_inventory_products:
-        blockers.append(
+        warnings.append(
             f"{stale_inventory_products} products have inventory snapshots "
-            f"older than {INVENTORY_FRESHNESS_DAYS} days."
+            f"older than {INVENTORY_FRESHNESS_DAYS} days. Refreshing inventory "
+            "supports reorder planning, not revenue forecasting."
         )
 
     if missing_lead_time:
         warnings.append(
-            f"{missing_lead_time} products have no supplier lead-time value."
+            f"{missing_lead_time} products have no supplier lead-time value. "
+            "This is a reorder-planning input, not a revenue forecast requirement."
         )
 
     if missing_reorder_level:
         warnings.append(
-            f"{missing_reorder_level} products have no configured reorder level."
+            f"{missing_reorder_level} products have no configured reorder "
+            "level. This is a reorder-planning input, not a revenue forecast "
+            "requirement."
         )
-
-    blockers.append(
-        "Stockout-adjusted demand forecasting remains disabled until "
-        "availability coverage, observation completeness, and the "
-        "demand-correction methodology are validated."
-    )
-
-    blockers.append(
-        "Automated reorder recommendations remain disabled until "
-        "stockout-adjusted demand and product planning inputs are validated."
-    )
 
     return {
         "business_id": business_id,
@@ -309,5 +315,6 @@ def get_predictive_readiness(
         ),
         "reorder_recommendations_ready": reorder_ready,
         "blockers": blockers,
+        "capability_limitations": capability_limitations,
         "warnings": warnings,
     }

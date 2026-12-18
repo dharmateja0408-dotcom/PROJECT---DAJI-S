@@ -329,6 +329,15 @@ def test_complete_history_reports_observed_readiness(
         for warning in data["warnings"]
     )
 
+    # Revenue forecasting must not be blocked by inventory or
+    # stockout/reorder capabilities.
+    assert data["blockers"] == []
+    assert len(data["capability_limitations"]) == 2
+    assert any(
+        "no inventory snapshot" in warning
+        for warning in data["warnings"]
+    )
+
     # Inventory snapshots alone cannot establish daily availability.
     assert data["stockout_adjusted_demand_ready"] is False
     assert data["reorder_recommendations_ready"] is False
@@ -353,7 +362,7 @@ def test_missing_sales_coverage_blocks_revenue_readiness(
     assert len(data["sales_coverage"]["missing_ranges"]) == 1
 
 
-def test_stale_inventory_is_reported_as_a_blocker(
+def test_stale_inventory_is_a_limitation_not_a_revenue_blocker(
     readiness_context,
 ):
     user_id, headers = readiness_context["create_user"]()
@@ -376,9 +385,14 @@ def test_stale_inventory_is_reported_as_a_blocker(
     data = response.json()
 
     assert data["stale_inventory_product_count"] == 1
-    assert any(
+    assert data["revenue_forecast_ready"] is True
+    assert not any(
         "older than 7 days" in item
         for item in data["blockers"]
+    )
+    assert any(
+        "older than 7 days" in item
+        for item in data["warnings"]
     )
 
 
@@ -491,6 +505,10 @@ def test_availability_evidence_updates_readiness_without_enabling_demand_adjustm
     assert data["reorder_recommendations_ready"] is False
 
     assert any(
-        "demand-correction methodology are validated" in blocker
+        "demand-correction methodology" in limitation
+        for limitation in data["capability_limitations"]
+    )
+    assert not any(
+        "demand-correction methodology" in blocker
         for blocker in data["blockers"]
     )
