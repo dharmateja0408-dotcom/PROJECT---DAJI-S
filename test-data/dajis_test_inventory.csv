@@ -1,0 +1,4 @@
+snapshot_date,sku,quantity_on_hand,reorder_level,unit_cost
+2026-12-18,DAJIS-TEST-001,50,20,60.00
+2026-12-18,DAJIS-TEST-002,40,15,39.00
+2026-12-18,DAJIS-TEST-003,25,10,125.00

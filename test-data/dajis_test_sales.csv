@@ -1,0 +1,4 @@
+transaction_id,transaction_date,sku,quantity,unit_price,net_amount,discount_amount,tax_amount
+TXN-DAJIS-001,2026-12-17,DAJIS-TEST-001,2,75.00,150.00,0.00,0.00
+TXN-DAJIS-002,2026-12-17,DAJIS-TEST-002,3,48.00,144.00,0.00,0.00
+TXN-DAJIS-003,2026-12-17,DAJIS-TEST-003,1,145.00,145.00,0.00,0.00

@@ -1,0 +1,4 @@
+sku,product_name,selling_price,category,unit,cost_price,reorder_level
+DAJIS-TEST-001,Test Rice 1kg,75.00,Grocery,kg,60.00,20
+DAJIS-TEST-002,Test Sugar 1kg,48.00,Grocery,kg,39.00,15
+DAJIS-TEST-003,Test Oil 1L,145.00,Grocery,L,125.00,10

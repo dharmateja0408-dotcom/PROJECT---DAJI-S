@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import BackendStatus from "./components/BackendStatus";
 import { useAuth } from "./auth/AuthContext";
 import TeamManagement from "./pages/TeamManagement";
+import Imports from "./pages/Imports";
 
 import {
   Activity,
@@ -10,6 +11,7 @@ import {
   Brain,
   CalendarDays,
   ChevronDown,
+  Database,
   FileText,
   Globe,
   LayoutDashboard,
@@ -59,6 +61,7 @@ const navigation = [
     heading: "MANAGEMENT",
     items: [
       { name: "DAJIS AI Assistant", icon: Activity },
+      { name: "Data Imports", icon: Database },
       { name: "Reports", icon: FileText },
       { name: "Settings", icon: Settings },
     ],
@@ -561,7 +564,9 @@ function App() {
                 </article>
               </section>
             </>
-                    ) : activePage === "Settings" ? (
+                    ) : activePage === "Data Imports" ? (
+            <Imports />
+          ) : activePage === "Settings" ? (
             <TeamManagement />
           ) : (
             <section className="placeholder-page panel">
