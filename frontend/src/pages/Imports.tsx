@@ -44,6 +44,11 @@ const DATASETS: { value: DatasetType; label: string; description: string }[] = [
     description: "Stock snapshots and inventory quantities",
   },
   {
+    value: "availability",
+    label: "Product Availability",
+    description: "Daily product availability and stockout evidence",
+  },
+  {
     value: "feedback",
     label: "Customer Feedback",
     description: "Ratings, reviews and customer comments",

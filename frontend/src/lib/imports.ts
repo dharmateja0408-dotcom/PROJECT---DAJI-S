@@ -1,6 +1,6 @@
 import { api } from "./api";
 
-export type DatasetType = "products" | "sales" | "inventory" | "feedback";
+export type DatasetType = "products" | "sales" | "inventory" | "availability" | "feedback";
 
 export interface ImportIssue {
   row_number: number | null;

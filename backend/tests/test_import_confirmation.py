@@ -14,6 +14,7 @@ from app.db.models import (
     ImportIssue,
     InventorySnapshot,
     Product,
+    ProductAvailability,
     SalesLineItem,
     User,
 )
@@ -130,6 +131,11 @@ def cleanup(user_ids, business_ids):
                 )
             )
             db.execute(
+                delete(ProductAvailability).where(
+                    ProductAvailability.business_id.in_(business_uuids)
+                )
+            )
+            db.execute(
                 delete(Product).where(
                     Product.business_id.in_(business_uuids)
                 )
@@ -208,12 +214,23 @@ def test_confirmation_imports_all_four_dataset_types(
             business_id,
             headers,
             (
-                b"sku,product_name,selling_price,category,cost_price,reorder_level\n"
-                b"P100,Milk,50.00,Dairy,40.00,10.000\n"
+                b"sku,product_name,selling_price,category,cost_price,reorder_level,supplier_lead_time_days\n"
+                b"P100,Milk,50.00,Dairy,40.00,10.000,7\n"
             ),
         )
 
         assert_count(Product, business_id, 1)
+
+        # Verify the optional supplier lead time was persisted.
+        with SessionLocal() as db:
+            imported_product = db.scalar(
+                select(Product).where(
+                    Product.business_id == uuid.UUID(business_id),
+                    Product.sku == "P100",
+                )
+            )
+            assert imported_product is not None
+            assert imported_product.supplier_lead_time_days == 7
 
         # Import sales.
         sales = upload_csv(
@@ -802,6 +819,214 @@ def test_concurrent_sales_confirmations_commit_exactly_one_copy(
                 batch.status == "validated"
                 for batch in batches
             ) == 1
+
+    finally:
+        cleanup([owner_id], business_ids)
+
+
+# M5.4 PRODUCT AVAILABILITY IMPORT TESTS
+
+
+def test_confirmation_imports_product_availability_evidence(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "UPLOAD_STORAGE_DIR", tmp_path)
+    owner_id, headers = create_user()
+    business_ids = []
+
+    try:
+        business = create_business(headers)
+        business_id = business["id"]
+        business_ids.append(business_id)
+
+        create_and_confirm_products(
+            business_id,
+            headers,
+            b"sku,product_name,selling_price\n"
+            b"PAV100,Availability Test Product,50.00\n",
+        )
+
+        uploaded = upload_csv(
+            business_id,
+            headers,
+            "availability",
+            "availability.csv",
+            (
+                b"availability_date,sku,observed_minutes,"
+                b"available_minutes,observation_complete,source_note\n"
+                b"2026-12-16,PAV100,600,420,true,Full observation\n"
+                b"2026-12-17,PAV100,240,0,false,Partial observation\n"
+            ),
+        )
+
+        assert uploaded.status_code == 201
+        assert uploaded.json()["status"] == "validated"
+        assert uploaded.json()["can_import"] is True
+
+        confirmed = confirm_import(
+            business_id,
+            uploaded.json()["id"],
+            headers,
+        )
+
+        assert confirmed.status_code == 200
+        assert confirmed.json()["status"] == "imported"
+        assert confirmed.json()["imported_rows"] == 2
+        assert_count(ProductAvailability, business_id, 2)
+
+        with SessionLocal() as db:
+            records = db.execute(
+                select(ProductAvailability)
+                .where(
+                    ProductAvailability.business_id == uuid.UUID(business_id)
+                )
+                .order_by(ProductAvailability.availability_date)
+            ).scalars().all()
+
+            assert records[0].observed_minutes == 600
+            assert records[0].available_minutes == 420
+            assert records[0].observation_complete is True
+
+            assert records[1].observed_minutes == 240
+            assert records[1].available_minutes == 0
+            assert records[1].observation_complete is False
+
+    finally:
+        cleanup([owner_id], business_ids)
+
+
+def test_existing_availability_date_conflict_imports_no_partial_rows(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "UPLOAD_STORAGE_DIR", tmp_path)
+    owner_id, headers = create_user()
+    business_ids = []
+
+    try:
+        business = create_business(headers)
+        business_id = business["id"]
+        business_ids.append(business_id)
+
+        create_and_confirm_products(
+            business_id,
+            headers,
+            b"sku,product_name,selling_price\n"
+            b"PAV200,Availability Conflict Product,45.00\n",
+        )
+
+        first = upload_csv(
+            business_id,
+            headers,
+            "availability",
+            "availability-first.csv",
+            (
+                b"availability_date,sku,observed_minutes,"
+                b"available_minutes,observation_complete\n"
+                b"2026-12-16,PAV200,600,500,true\n"
+            ),
+        )
+        assert first.status_code == 201
+        assert confirm_import(
+            business_id, first.json()["id"], headers
+        ).status_code == 200
+
+        second = upload_csv(
+            business_id,
+            headers,
+            "availability",
+            "availability-conflict.csv",
+            (
+                b"availability_date,sku,observed_minutes,"
+                b"available_minutes,observation_complete\n"
+                b"2026-12-16,PAV200,600,300,true\n"
+                b"2026-12-17,PAV200,600,400,true\n"
+            ),
+        )
+        assert second.status_code == 201
+        assert second.json()["status"] == "validated"
+
+        response = confirm_import(
+            business_id, second.json()["id"], headers
+        )
+
+        assert response.status_code == 409
+        assert_count(ProductAvailability, business_id, 1)
+
+        with SessionLocal() as db:
+            batch = db.get(ImportBatch, uuid.UUID(second.json()["id"]))
+            assert batch.status == "failed"
+
+            issues = db.execute(
+                select(ImportIssue).where(ImportIssue.batch_id == batch.id)
+            ).scalars().all()
+
+            assert any(
+                issue.issue_code == "existing_product_availability"
+                for issue in issues
+            )
+
+    finally:
+        cleanup([owner_id], business_ids)
+
+
+def test_availability_import_cannot_reference_another_business_product(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "UPLOAD_STORAGE_DIR", tmp_path)
+    owner_id, headers = create_user()
+    business_ids = []
+
+    try:
+        source_business = create_business(headers)
+        target_business = create_business(headers)
+        source_id = source_business["id"]
+        target_id = target_business["id"]
+        business_ids.extend([source_id, target_id])
+
+        create_and_confirm_products(
+            source_id,
+            headers,
+            b"sku,product_name,selling_price\n"
+            b"PAV300,Private Source Product,30.00\n",
+        )
+
+        uploaded = upload_csv(
+            target_id,
+            headers,
+            "availability",
+            "foreign-business-availability.csv",
+            (
+                b"availability_date,sku,observed_minutes,"
+                b"available_minutes,observation_complete\n"
+                b"2026-12-17,PAV300,600,500,true\n"
+            ),
+        )
+        assert uploaded.status_code == 201
+        assert uploaded.json()["status"] == "validated"
+
+        response = confirm_import(
+            target_id, uploaded.json()["id"], headers
+        )
+
+        assert response.status_code == 409
+        assert_count(ProductAvailability, target_id, 0)
+        assert_count(ProductAvailability, source_id, 0)
+
+        with SessionLocal() as db:
+            batch = db.get(ImportBatch, uuid.UUID(uploaded.json()["id"]))
+            assert batch.status == "failed"
+
+            issues = db.execute(
+                select(ImportIssue).where(ImportIssue.batch_id == batch.id)
+            ).scalars().all()
+
+            assert any(
+                issue.issue_code == "unknown_product_sku"
+                for issue in issues
+            )
 
     finally:
         cleanup([owner_id], business_ids)

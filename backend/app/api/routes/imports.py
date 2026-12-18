@@ -65,6 +65,7 @@ ALLOWED_DATASET_TYPES = {
     "products",
     "sales",
     "inventory",
+    "availability",
     "feedback",
 }
 
@@ -178,7 +179,7 @@ async def upload_business_import(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 "Invalid dataset type. Choose products, sales, "
-                "inventory or feedback."
+                "inventory, availability or feedback."
             ),
         )
 

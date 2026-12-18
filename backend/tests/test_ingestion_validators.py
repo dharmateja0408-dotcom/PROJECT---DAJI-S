@@ -382,3 +382,257 @@ def test_sales_allows_different_products_in_same_transaction(tmp_path):
     assert result.can_import is True
     assert result.valid_rows == 2
     assert result.invalid_rows == 0
+
+
+def test_product_supplier_lead_time_is_optional(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "products.csv",
+        "sku,product_name,selling_price\n"
+        "P001,Milk,50.00\n",
+        "products",
+    )
+
+    assert result.can_import is True
+    assert result.preview_rows[0]["data"]["supplier_lead_time_days"] is None
+
+
+def test_product_supplier_lead_time_accepts_whole_number(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "products.csv",
+        "sku,product_name,selling_price,supplier_lead_time_days\n"
+        "P001,Milk,50.00,7\n",
+        "products",
+    )
+
+    assert result.can_import is True
+    assert result.preview_rows[0]["data"]["supplier_lead_time_days"] == 7
+
+
+@pytest.mark.parametrize("lead_time", ["-1", "1.5", "3651"])
+def test_product_supplier_lead_time_rejects_invalid_values(
+    tmp_path,
+    lead_time,
+):
+    result = validate_csv(
+        tmp_path,
+        "products.csv",
+        "sku,product_name,selling_price,supplier_lead_time_days\n"
+        f"P001,Milk,50.00,{lead_time}\n",
+        "products",
+    )
+
+    assert result.can_import is False
+    assert any(
+        issue.column_name == "supplier_lead_time_days"
+        and issue.issue_code == "invalid_integer"
+        for issue in result.issues
+    )
+
+
+# M5.4 PRODUCT AVAILABILITY VALIDATION TESTS
+
+def test_availability_accepts_complete_and_partial_observations(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete,source_note\n"
+        "2026-12-16,P001,600,420,true,Monitored POS evidence\n"
+        "2026-12-17,P001,240,0,false,Partial monitoring only\n",
+        "availability",
+        business_timezone="Asia/Kolkata",
+    )
+
+    assert result.can_import is True
+    assert result.total_rows == 2
+    assert result.valid_rows == 2
+    assert result.invalid_rows == 0
+
+    complete = result.preview_rows[0]["data"]
+    partial = result.preview_rows[1]["data"]
+
+    assert complete["observation_complete"] is True
+    assert complete["available_minutes"] == 420
+    assert partial["observation_complete"] is False
+    assert partial["available_minutes"] == 0
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        ("true", True),
+        ("TRUE", True),
+        ("yes", True),
+        ("1", True),
+        ("false", False),
+        ("FALSE", False),
+        ("no", False),
+        ("0", False),
+    ],
+)
+def test_availability_boolean_values_are_normalized(
+    tmp_path,
+    raw_value,
+    expected,
+):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        f"2026-12-17,P001,600,300,{raw_value}\n",
+        "availability",
+    )
+
+    assert result.can_import is True
+    assert result.preview_rows[0]["data"]["observation_complete"] is expected
+
+
+def test_availability_rejects_available_minutes_above_observed(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        "2026-12-17,P001,300,420,true\n",
+        "availability",
+    )
+
+    assert result.can_import is False
+    assert result.invalid_rows == 1
+    assert any(
+        issue.issue_code == "availability_exceeds_observed"
+        and issue.column_name == "available_minutes"
+        for issue in result.issues
+    )
+
+
+@pytest.mark.parametrize(
+    ("observed", "available", "expected_column"),
+    [
+        ("0", "0", "observed_minutes"),
+        ("1441", "100", "observed_minutes"),
+        ("60.5", "30", "observed_minutes"),
+        ("600", "-1", "available_minutes"),
+        ("600", "601", "available_minutes"),
+        ("600", "30.5", "available_minutes"),
+    ],
+)
+def test_availability_rejects_invalid_minute_values(
+    tmp_path,
+    observed,
+    available,
+    expected_column,
+):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        f"2026-12-17,P001,{observed},{available},true\n",
+        "availability",
+    )
+
+    assert result.can_import is False
+    assert any(
+        issue.column_name == expected_column
+        for issue in result.issues
+    )
+
+
+def test_availability_rejects_invalid_boolean(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        "2026-12-17,P001,600,300,maybe\n",
+        "availability",
+    )
+
+    assert result.can_import is False
+    assert any(
+        issue.column_name == "observation_complete"
+        and issue.issue_code == "invalid_boolean"
+        for issue in result.issues
+    )
+
+
+def test_availability_rejects_duplicate_sku_date_in_file(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        "2026-12-16,P001,600,500,true\n"
+        "2026-12-16,P001,600,300,true\n",
+        "availability",
+    )
+
+    assert result.can_import is False
+    assert result.valid_rows == 1
+    assert result.invalid_rows == 1
+    assert any(
+        issue.issue_code == "duplicate_row_key"
+        for issue in result.issues
+    )
+
+
+def test_availability_allows_different_skus_on_same_date(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        "2026-12-16,P001,600,500,true\n"
+        "2026-12-16,P002,600,400,true\n",
+        "availability",
+    )
+
+    assert result.can_import is True
+    assert result.valid_rows == 2
+
+
+def test_availability_rejects_future_business_date(tmp_path):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    tomorrow = (
+        datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        + timedelta(days=1)
+    ).isoformat()
+
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes,"
+        "observation_complete\n"
+        f"{tomorrow},P001,600,500,true\n",
+        "availability",
+        business_timezone="Asia/Kolkata",
+    )
+
+    assert result.can_import is False
+    assert any(
+        issue.issue_code == "future_availability_date"
+        for issue in result.issues
+    )
+
+
+def test_availability_requires_all_evidence_columns(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "availability.csv",
+        "availability_date,sku,observed_minutes,available_minutes\n"
+        "2026-12-17,P001,600,500\n",
+        "availability",
+    )
+
+    assert result.can_import is False
+    assert any(
+        issue.issue_code == "missing_required_column"
+        and issue.column_name == "observation_complete"
+        for issue in result.issues
+    )

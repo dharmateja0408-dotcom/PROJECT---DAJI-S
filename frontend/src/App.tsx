@@ -8,6 +8,7 @@ import SalesIntelligence from "./pages/SalesIntelligence";
 import InventoryIntelligence from "./pages/InventoryIntelligence";
 import CustomerIntelligence from "./pages/CustomerIntelligence";
 import SentimentAnalysis from "./pages/SentimentAnalysis";
+import PredictiveIntelligence from "./pages/PredictiveIntelligence";
 
 import {
   Activity,
@@ -568,7 +569,9 @@ function App() {
                 </article>
               </section>
             </>
-                    ) : activePage === "Sentiment Analysis" ? (
+                    ) : activePage === "Predictive Intelligence" ? (
+            <PredictiveIntelligence />
+          ) : activePage === "Sentiment Analysis" ? (
             <SentimentAnalysis />
           ) : activePage === "Customer Intelligence" ? (
             <CustomerIntelligence />
