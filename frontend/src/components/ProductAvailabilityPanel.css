@@ -1,0 +1,360 @@
+.availability-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.availability-heading {
+  margin-bottom: 0;
+}
+
+.availability-heading > svg {
+  color: #f49a58;
+}
+
+.availability-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: #c0c9d6;
+  font-size: 10px;
+}
+
+.availability-period > svg {
+  color: #e99a5f;
+}
+
+.availability-period-meta {
+  margin-left: auto;
+  color: #798698;
+  font-size: 9px;
+}
+
+.availability-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.availability-metric {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #293140;
+  border-radius: 9px;
+  background: #111823;
+}
+
+.availability-metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.availability-metric-top > span {
+  color: #9ba5b4;
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.availability-metric-icon {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.availability-metric-icon.orange {
+  background: #39271f;
+  color: #ff9b58;
+}
+
+.availability-metric-icon.green {
+  background: #20372a;
+  color: #8bd6a7;
+}
+
+.availability-metric-icon.blue {
+  background: #222c3e;
+  color: #8db5ef;
+}
+
+.availability-metric-icon.red {
+  background: #3a2528;
+  color: #ee9999;
+}
+
+.availability-metric > strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #f3f5f8;
+  font-size: clamp(17px, 2vw, 23px);
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+}
+
+.availability-metric > small {
+  display: block;
+  min-height: 28px;
+  margin-top: 7px;
+  color: #7f8b9d;
+  font-size: 8px;
+  line-height: 1.55;
+}
+
+.availability-evidence-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.availability-evidence-strip > div {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 7px;
+  row-gap: 5px;
+  padding: 10px;
+  border: 1px solid #293140;
+  border-radius: 8px;
+  background: #171e29;
+}
+
+.availability-evidence-strip > div > span:nth-child(2) {
+  color: #929eae;
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.availability-evidence-strip strong {
+  grid-column: 2;
+  color: #e9edf3;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.availability-strip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.availability-strip-dot.partial {
+  background: #e8bd70;
+}
+
+.availability-strip-dot.unknown {
+  background: #8994a5;
+}
+
+.availability-strip-dot.stockout {
+  background: #e58b78;
+}
+
+.availability-strip-dot.complete {
+  background: #80c99b;
+}
+
+.availability-table-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.availability-table-heading h3 {
+  margin: 0;
+  color: #e9edf3;
+  font-size: 11px;
+}
+
+.availability-table-heading p {
+  margin: 5px 0 0;
+  color: #818c9e;
+  font-size: 9px;
+}
+
+.availability-truncated {
+  color: #d9aa7f;
+  font-size: 9px;
+}
+
+.availability-table-wrap {
+  border: 1px solid #293140;
+  border-radius: 8px;
+}
+
+.availability-table th,
+.availability-table td {
+  padding: 11px 10px;
+}
+
+.availability-table th {
+  background: #171e29;
+  font-size: 8px;
+}
+
+.availability-table td {
+  font-size: 9px;
+}
+
+.availability-product-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: normal;
+  min-width: 115px;
+}
+
+.availability-product-name small {
+  color: #7f8b9d;
+  font-size: 8px;
+}
+
+.availability-unknown-cell {
+  color: #d2b77e !important;
+}
+
+.availability-stockout-cell {
+  color: #ed9a8b !important;
+}
+
+.availability-percent-cell {
+  color: #a5c9ed !important;
+  font-weight: 750;
+}
+
+.availability-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid #414534;
+  border-radius: 8px;
+  background: #20241f;
+}
+
+.availability-disclaimer svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #b6c58d;
+}
+
+.availability-disclaimer p {
+  margin: 0;
+  color: #b8c0a6;
+  font-size: 9px;
+  line-height: 1.65;
+}
+
+.availability-no-evidence {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #554532;
+  border-radius: 8px;
+  background: #29231d;
+  color: #d7b68e;
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.availability-no-evidence svg {
+  flex-shrink: 0;
+}
+
+.availability-state {
+  display: flex;
+  min-height: 125px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #b9c2d0;
+  text-align: center;
+}
+
+.availability-state strong {
+  color: #e9edf3;
+  font-size: 11px;
+}
+
+.availability-state small {
+  color: #818c9e;
+  font-size: 9px;
+}
+
+.availability-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #3a4656;
+  border-top-color: #f58235;
+  border-radius: 50%;
+  animation: availability-spin 0.9s linear infinite;
+}
+
+.availability-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #753c3c;
+  border-radius: 8px;
+  background: #301d22;
+  color: #ffb0a8;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.availability-error svg {
+  flex-shrink: 0;
+}
+
+@keyframes availability-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1050px) {
+  .availability-metrics,
+  .availability-evidence-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .availability-metrics {
+    gap: 8px;
+  }
+
+  .availability-metric {
+    padding: 10px;
+  }
+
+  .availability-period-meta {
+    width: 100%;
+    margin-left: 22px;
+  }
+
+  .availability-evidence-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .availability-evidence-strip > div {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+  }
+
+  .availability-evidence-strip strong {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}

@@ -1,0 +1,530 @@
+.coverage-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #293140;
+  border-radius: 12px;
+  background: #141a24;
+  color: #eef0f5;
+}
+
+.coverage-manager-heading,
+.coverage-manager-title,
+.coverage-form-heading,
+.coverage-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coverage-manager-title {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.coverage-manager-icon {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: #263b32;
+  color: #91d6aa;
+}
+
+.coverage-manager-title h2 {
+  margin: 0;
+  color: #e9edf3;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.coverage-manager-title p,
+.coverage-form-heading p,
+.coverage-history-heading p {
+  margin: 5px 0 0;
+  color: #8994a5;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.coverage-manager-count {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.coverage-manager-count strong {
+  color: #8ed5a8;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coverage-manager-count span {
+  color: #8793a4;
+  font-size: 9px;
+}
+
+.coverage-manager-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.coverage-manager-message svg {
+  flex-shrink: 0;
+}
+
+.coverage-manager-message.error {
+  border-color: #753c3c;
+  background: #301d22;
+  color: #ffb0a8;
+}
+
+.coverage-manager-message.success {
+  border-color: #315e4b;
+  background: #193329;
+  color: #91d9ad;
+}
+
+.coverage-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid #303747;
+  border-radius: 10px;
+  background: #111823;
+}
+
+.coverage-form-heading > svg,
+.coverage-history-heading > svg {
+  flex-shrink: 0;
+  color: #f49a58;
+}
+
+.coverage-form-heading h3,
+.coverage-history-heading h3 {
+  margin: 0;
+  color: #e8ecf2;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.coverage-date-fields {
+  display: grid;
+  grid-template-columns: minmax(145px, 0.8fr) minmax(145px, 0.8fr) minmax(210px, 1.5fr);
+  gap: 10px;
+}
+
+.coverage-date-fields label,
+.coverage-revoke-form label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coverage-date-fields label > span,
+.coverage-revoke-form label > span {
+  color: #929eae;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.coverage-date-fields label > span small {
+  color: #748194;
+  font-weight: 400;
+}
+
+.coverage-date-fields input,
+.coverage-revoke-form textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 35px;
+  padding: 8px 9px;
+  border: 1px solid #303747;
+  border-radius: 7px;
+  outline: none;
+  background: #0d141e;
+  color: #e4e9f0;
+  color-scheme: dark;
+  font: inherit;
+  font-size: 10px;
+}
+
+.coverage-date-fields input:focus,
+.coverage-revoke-form textarea:focus {
+  border-color: #df7d3b;
+}
+
+.coverage-date-fields input:disabled,
+.coverage-revoke-form textarea:disabled {
+  opacity: 0.55;
+}
+
+.coverage-attestation {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+  border: 1px solid #4b4230;
+  border-radius: 8px;
+  background: #211f19;
+  color: #c9bd9e;
+  font-size: 9px;
+  line-height: 1.65;
+  cursor: pointer;
+}
+
+.coverage-attestation input {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 1px 0 0;
+  accent-color: #f58235;
+}
+
+.coverage-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coverage-form-footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #788597;
+  font-size: 9px;
+}
+
+.coverage-primary-button,
+.coverage-secondary-button,
+.coverage-revoke-button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.coverage-primary-button {
+  border-color: #ed7b36;
+  background: linear-gradient(135deg, #fa9148, #e66d2b);
+  color: #1b130e;
+}
+
+.coverage-primary-button:disabled,
+.coverage-secondary-button:disabled,
+.coverage-revoke-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.coverage-readonly-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px;
+  border: 1px solid #343e4d;
+  border-radius: 8px;
+  background: #1b2330;
+  color: #aab7c8;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.coverage-readonly-notice svg {
+  flex-shrink: 0;
+  color: #90a7c7;
+}
+
+.coverage-history {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coverage-history-heading > svg {
+  color: #9ba8ba;
+}
+
+.coverage-history-loading,
+.coverage-history-empty {
+  display: flex;
+  min-height: 95px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed #343e4d;
+  border-radius: 9px;
+  color: #8491a2;
+  font-size: 10px;
+  text-align: center;
+}
+
+.coverage-history-empty {
+  padding: 15px;
+}
+
+.coverage-history-empty svg {
+  color: #9ba8ba;
+}
+
+.coverage-history-empty strong {
+  color: #d9dee6;
+  font-size: 11px;
+}
+
+.coverage-history-empty span {
+  max-width: 460px;
+  color: #8491a2;
+  line-height: 1.6;
+}
+
+.coverage-declaration-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.coverage-declaration {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #303747;
+  border-radius: 9px;
+  background: #111823;
+}
+
+.coverage-declaration-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coverage-declaration-date {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.coverage-declaration-date strong {
+  color: #e8ecf2;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.coverage-declaration-date > span {
+  color: #7f8b9d;
+  font-size: 9px;
+}
+
+.coverage-declaration-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid;
+  border-radius: 6px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.coverage-declaration-status.active {
+  border-color: #315e4b;
+  background: #193329;
+  color: #91d9ad;
+}
+
+.coverage-declaration-status.revoked {
+  border-color: #694040;
+  background: #301f24;
+  color: #e6a09b;
+}
+
+.coverage-declaration-status.mismatch {
+  border-color: #715433;
+  background: #352b1e;
+  color: #e5be79;
+}
+
+.coverage-declaration-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  color: #8994a5;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.coverage-declaration-warning {
+  margin: 0;
+  color: #e4bb7a;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.coverage-revocation-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-left: 2px solid #92524b;
+  background: #211a20;
+}
+
+.coverage-revocation-details strong {
+  color: #d9a5a0;
+  font-size: 9px;
+}
+
+.coverage-revocation-details span {
+  color: #a99aa0;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.coverage-declaration-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.coverage-revoke-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border: 0;
+  background: transparent;
+  color: #dc9b82;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.coverage-revoke-link:hover {
+  color: #ffb79b;
+}
+
+.coverage-revoke-form {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.coverage-revoke-form textarea {
+  resize: vertical;
+  min-height: 55px;
+  line-height: 1.5;
+}
+
+.coverage-revoke-form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.coverage-secondary-button {
+  border-color: #3b4554;
+  background: #202937;
+  color: #c2cbd8;
+}
+
+.coverage-revoke-button {
+  border-color: #814b45;
+  background: #4a2929;
+  color: #ffc0b1;
+}
+
+.coverage-manager-footnote {
+  margin: 0;
+  color: #788597;
+  font-size: 9px;
+  line-height: 1.65;
+}
+
+.coverage-spin {
+  animation: coverage-rotation 1.1s linear infinite;
+}
+
+@keyframes coverage-rotation {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 760px) {
+  .coverage-date-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .coverage-note-field {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 500px) {
+  .coverage-manager {
+    padding: 13px;
+  }
+
+  .coverage-manager-heading {
+    align-items: flex-start;
+  }
+
+  .coverage-manager-title {
+    align-items: flex-start;
+  }
+
+  .coverage-manager-count {
+    align-items: flex-end;
+  }
+
+  .coverage-date-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .coverage-note-field {
+    grid-column: auto;
+  }
+
+  .coverage-form-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .coverage-primary-button {
+    width: 100%;
+  }
+}

@@ -94,6 +94,11 @@ DATASET_SCHEMAS: dict[str, DatasetSchema] = {
             "selling_price": _decimal_rule(required=True, scale=2),
             "cost_price": _decimal_rule(scale=2),
             "reorder_level": _decimal_rule(scale=3),
+            "supplier_lead_time_days": FieldRule(
+                "integer",
+                minimum=Decimal("0"),
+                maximum=Decimal("3650"),
+            ),
         },
         required_columns=("sku", "product_name", "selling_price"),
         unique_key=("sku",),
@@ -157,6 +162,37 @@ DATASET_SCHEMAS: dict[str, DatasetSchema] = {
             "quantity_on_hand",
         ),
         unique_key=("sku", "snapshot_date"),
+    ),
+    "availability": DatasetSchema(
+        fields={
+            "availability_date": FieldRule("date", required=True),
+            "sku": FieldRule("string", required=True, max_length=100),
+            "observed_minutes": FieldRule(
+                "integer",
+                required=True,
+                minimum=Decimal("1"),
+                maximum=Decimal("1440"),
+            ),
+            "available_minutes": FieldRule(
+                "integer",
+                required=True,
+                minimum=Decimal("0"),
+                maximum=Decimal("1440"),
+            ),
+            "observation_complete": FieldRule(
+                "boolean",
+                required=True,
+            ),
+            "source_note": FieldRule("string", max_length=500),
+        },
+        required_columns=(
+            "availability_date",
+            "sku",
+            "observed_minutes",
+            "available_minutes",
+            "observation_complete",
+        ),
+        unique_key=("sku", "availability_date"),
     ),
     "feedback": DatasetSchema(
         fields={
@@ -316,6 +352,22 @@ def _convert_value(
         if result != result.to_integral_value():
             raise ValueError("Value must be a whole number.")
         return int(result)
+
+    if rule.kind == "boolean":
+        if isinstance(value, bool):
+            return value
+
+        normalized = str(value).strip().casefold()
+
+        if normalized in {"true", "1", "yes", "y"}:
+            return True
+
+        if normalized in {"false", "0", "no", "n"}:
+            return False
+
+        raise ValueError(
+            "Value must be true/false, yes/no or 1/0."
+        )
 
     if rule.kind == "datetime":
         return _convert_datetime(value, business_timezone)
@@ -499,6 +551,38 @@ def validate_dataset(
                 normalized[column_name] = None
                 row_has_errors = True
 
+        if normalized_type == "availability" and not row_has_errors:
+            observed = normalized.get("observed_minutes")
+            available = normalized.get("available_minutes")
+            availability_date = normalized.get("availability_date")
+
+            if isinstance(observed, int) and isinstance(available, int):
+                if available > observed:
+                    add_issue(
+                        row_number=parsed_row.source_row_number,
+                        column_name="available_minutes",
+                        severity="error",
+                        code="availability_exceeds_observed",
+                        message=(
+                            "available_minutes cannot exceed "
+                            "observed_minutes."
+                        ),
+                    )
+                    row_has_errors = True
+
+            if (
+                isinstance(availability_date, date)
+                and availability_date > datetime.now(timezone).date()
+            ):
+                add_issue(
+                    row_number=parsed_row.source_row_number,
+                    column_name="availability_date",
+                    severity="error",
+                    code="future_availability_date",
+                    message="Availability records cannot use a future business date.",
+                )
+                row_has_errors = True
+
         if schema.unique_key:
             key_values = tuple(
                 normalized.get(field_name)
@@ -556,70 +640,6 @@ def validate_dataset(
         issues_truncated=issues_truncated,
         preview_rows=tuple(preview_rows),
     )
-
-
-def iter_normalized_rows(
-    dataset_type: str,
-    table: ParsedTable,
-    business_timezone: str = "UTC",
-):
-    """
-    Yield (source_row_number, normalized_data) from a previously
-    validated ParsedTable. The caller must keep the parser context open.
-    """
-    normalized_type = dataset_type.strip().casefold()
-
-    if normalized_type not in DATASET_SCHEMAS:
-        raise ValueError("Unsupported dataset type.")
-
-    try:
-        timezone = ZoneInfo(business_timezone)
-    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
-        raise ValueError("Invalid business timezone.") from exc
-
-    schema = DATASET_SCHEMAS[normalized_type]
-    headers = tuple(normalize_header(item) for item in table.headers)
-
-    if any(not header for header in headers):
-        raise ValueError("Cannot normalize a dataset with empty headers.")
-
-    if len(set(headers)) != len(headers):
-        raise ValueError("Cannot normalize a dataset with duplicate headers.")
-
-    positions = {
-        header: index
-        for index, header in enumerate(headers)
-    }
-
-    missing = [
-        name for name in schema.required_columns
-        if name not in positions
-    ]
-    if missing:
-        raise ValueError("Dataset is missing required columns.")
-
-    for parsed_row in table.rows:
-        if len(parsed_row.values) != len(headers):
-            raise ValueError("Dataset row has an invalid number of cells.")
-
-        normalized = {}
-
-        for name, rule in schema.fields.items():
-            column_index = positions.get(name)
-
-            raw_value = (
-                parsed_row.values[column_index]
-                if column_index is not None
-                else None
-            )
-
-            normalized[name] = _convert_value(
-                raw_value,
-                rule,
-                timezone,
-            )
-
-        yield parsed_row.source_row_number, normalized
 
 
 def iter_normalized_rows(

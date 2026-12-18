@@ -26,7 +26,7 @@ class ImportBatch(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "dataset_type IN ('products', 'sales', 'inventory', 'feedback')",
+            "dataset_type IN ('products', 'sales', 'inventory', 'feedback', 'availability')",
             name="ck_import_batches_dataset_type",
         ),
         CheckConstraint(

@@ -57,6 +57,11 @@ class Product(Base):
             "reorder_level IS NULL OR reorder_level >= 0",
             name="ck_products_reorder_level",
         ),
+        CheckConstraint(
+            "supplier_lead_time_days IS NULL OR "
+            "supplier_lead_time_days BETWEEN 0 AND 3650",
+            name="ck_products_supplier_lead_time_days",
+        ),
         Index(
             "ix_products_business_category",
             "business_id",
@@ -120,6 +125,11 @@ class Product(Base):
 
     reorder_level: Mapped[Decimal | None] = mapped_column(
         Numeric(14, 3),
+        nullable=True,
+    )
+
+    supplier_lead_time_days: Mapped[int | None] = mapped_column(
+        Integer,
         nullable=True,
     )
 

@@ -12,6 +12,7 @@ from app.db.models import (
     ImportBatch,
     InventorySnapshot,
     Product,
+    ProductAvailability,
     SalesLineItem,
 )
 from app.services.ingestion.parsers import open_parsed_file
@@ -84,6 +85,7 @@ def _preflight_conflicts(
     sku_entries: list[tuple[int, str]] = []
     feedback_entries: list[tuple[int, str]] = []
     inventory_entries: list[tuple[int, str, Any]] = []
+    availability_entries: list[tuple[int, str, Any]] = []
     sales_entries: list[tuple[int, tuple[Any, ...]]] = []
 
     with open_parsed_file(file_path) as table:
@@ -97,7 +99,7 @@ def _preflight_conflicts(
             if dataset_type == "products":
                 sku_entries.append((row_number, sku))
 
-            elif dataset_type in {"sales", "inventory"}:
+            elif dataset_type in {"sales", "inventory", "availability"}:
                 sku_entries.append((row_number, sku))
 
                 if dataset_type == "sales":
@@ -120,6 +122,11 @@ def _preflight_conflicts(
                 if dataset_type == "inventory":
                     inventory_entries.append(
                         (row_number, sku, row["snapshot_date"])
+                    )
+
+                if dataset_type == "availability":
+                    availability_entries.append(
+                        (row_number, sku, row["availability_date"])
                     )
 
             elif dataset_type == "feedback":
@@ -162,7 +169,7 @@ def _preflight_conflicts(
                     "This SKU already exists in the business product catalogue.",
                 )
 
-    elif dataset_type in {"sales", "inventory"}:
+    elif dataset_type in {"sales", "inventory", "availability"}:
         required_skus = {sku for _, sku in sku_entries}
 
         existing = _existing_product_skus(
@@ -276,6 +283,37 @@ def _preflight_conflicts(
                     "An inventory snapshot already exists for this product and date.",
                 )
 
+    if dataset_type == "availability" and availability_entries:
+        pairs = sorted({
+            (sku, availability_date)
+            for _, sku, availability_date in availability_entries
+        })
+        existing_pairs: set[tuple[str, Any]] = set()
+
+        for chunk in _chunks(pairs, QUERY_BATCH_SIZE):
+            result = db.execute(
+                select(
+                    ProductAvailability.sku,
+                    ProductAvailability.availability_date,
+                ).where(
+                    ProductAvailability.business_id == batch.business_id,
+                    tuple_(
+                        ProductAvailability.sku,
+                        ProductAvailability.availability_date,
+                    ).in_(chunk),
+                )
+            ).all()
+            existing_pairs.update(tuple(row) for row in result)
+
+        for row_number, sku, availability_date in availability_entries:
+            if (sku, availability_date) in existing_pairs:
+                add_conflict(
+                    row_number,
+                    "availability_date",
+                    "existing_product_availability",
+                    "Availability evidence already exists for this product and date.",
+                )
+
     return tuple(conflicts)
 
 
@@ -302,6 +340,7 @@ def _build_model(
             selling_price=row["selling_price"],
             cost_price=row["cost_price"],
             reorder_level=row["reorder_level"],
+            supplier_lead_time_days=row["supplier_lead_time_days"],
         )
 
     if dataset_type == "sales":
@@ -325,6 +364,17 @@ def _build_model(
             quantity_on_hand=row["quantity_on_hand"],
             reorder_level=row["reorder_level"],
             unit_cost=row["unit_cost"],
+        )
+
+    if dataset_type == "availability":
+        return ProductAvailability(
+            **common,
+            availability_date=row["availability_date"],
+            sku=row["sku"],
+            observed_minutes=row["observed_minutes"],
+            available_minutes=row["available_minutes"],
+            observation_complete=row["observation_complete"],
+            source_note=row["source_note"],
         )
 
     if dataset_type == "feedback":

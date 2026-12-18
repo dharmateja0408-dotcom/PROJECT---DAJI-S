@@ -8,6 +8,10 @@ from app.api.routes.imports import router as imports_router
 from app.api.routes.inventory import router as inventory_router
 from app.api.routes.memberships import router as memberships_router
 from app.api.routes.sales import router as sales_router
+from app.api.routes.predictive import router as predictive_router
+from app.api.routes.predictive_forecasting import router as predictive_forecasting_router
+from app.api.routes.product_availability import router as product_availability_router
+from app.api.routes.sales_coverage import router as sales_coverage_router
 from app.api.routes.sentiment import router as sentiment_router
 
 app = FastAPI(
@@ -24,6 +28,10 @@ app.include_router(memberships_router)
 app.include_router(imports_router)
 app.include_router(inventory_router)
 app.include_router(sales_router)
+app.include_router(predictive_router)
+app.include_router(predictive_forecasting_router)
+app.include_router(product_availability_router)
+app.include_router(sales_coverage_router)
 app.include_router(sentiment_router)
 
 
