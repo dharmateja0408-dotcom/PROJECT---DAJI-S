@@ -575,20 +575,28 @@ def confirm_business_import(
             detail="The import could not be completed. No partial records were committed.",
         )
 
-    # File cleanup occurs only after the database transaction succeeds.
+    # File cleanup happens only after the retail-data transaction succeeds.
+    # The marker is committed separately so an interrupted cleanup can be retried.
     try:
-        deleted = delete_stored_file(
+        delete_stored_file(
             business_id=business_id,
             storage_key=batch.storage_key,
         )
-        if not deleted:
-            logger.warning(
-                "Imported file was already absent for batch %s",
-                batch_id,
-            )
+
+        batch.source_file_deleted_at = datetime.now(timezone.utc)
+        db.commit()
+
     except FileStorageError:
+        db.rollback()
         logger.exception(
             "Import succeeded but private file cleanup failed for batch %s",
+            batch_id,
+        )
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Import succeeded but cleanup tracking failed for batch %s",
             batch_id,
         )
 

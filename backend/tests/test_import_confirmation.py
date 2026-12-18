@@ -577,3 +577,231 @@ def test_confirmation_rolls_back_staged_rows_on_unexpected_failure(
 
     finally:
         cleanup([owner_id], business_ids)
+
+
+def test_exact_sales_line_in_different_file_is_rejected(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "UPLOAD_STORAGE_DIR", tmp_path)
+
+    owner_id, headers = create_user()
+    business_ids = []
+
+    try:
+        business = create_business(headers)
+        business_id = business["id"]
+        business_ids.append(business_id)
+
+        create_and_confirm_products(
+            business_id,
+            headers,
+            b"sku,product_name,selling_price\nP900,Milk,50.00\n",
+        )
+
+        first_content = (
+            b"transaction_id,transaction_date,sku,quantity,unit_price,"
+            b"discount_amount,tax_amount,net_amount\n"
+            b"T900,2026-12-18T10:00:00+05:30,P900,1.000,50.00,"
+            b"0.00,0.00,50.00\n"
+        )
+
+        first = upload_csv(
+            business_id,
+            headers,
+            "sales",
+            "first-sales.csv",
+            first_content,
+        )
+        assert first.status_code == 201
+        assert first.json()["status"] == "validated"
+
+        first_confirmation = confirm_import(
+            business_id,
+            first.json()["id"],
+            headers,
+        )
+        assert first_confirmation.status_code == 200
+        assert_count(SalesLineItem, business_id, 1)
+
+        # Same sales line, different header order and an extra ignored column.
+        second_content = (
+            b"sku,transaction_id,transaction_date,quantity,unit_price,"
+            b"net_amount,source_note\n"
+            b"P900,T900,2026-12-18T10:00:00+05:30,1.000,50.00,"
+            b"50.00,re-uploaded\n"
+        )
+
+        second = upload_csv(
+            business_id,
+            headers,
+            "sales",
+            "second-sales.csv",
+            second_content,
+        )
+        assert second.status_code == 201
+        assert second.json()["status"] == "validated"
+
+        assert (
+            first.json()["file_sha256"]
+            != second.json()["file_sha256"]
+        )
+
+        response = confirm_import(
+            business_id,
+            second.json()["id"],
+            headers,
+        )
+
+        assert response.status_code == 409
+        assert_count(SalesLineItem, business_id, 1)
+
+        with SessionLocal() as db:
+            batch = db.get(
+                ImportBatch,
+                uuid.UUID(second.json()["id"]),
+            )
+            assert batch.status == "failed"
+
+            issues = db.execute(
+                select(ImportIssue).where(
+                    ImportIssue.batch_id == batch.id
+                )
+            ).scalars().all()
+
+            assert any(
+                issue.issue_code == "duplicate_sales_line"
+                for issue in issues
+            )
+
+    finally:
+        cleanup([owner_id], business_ids)
+
+
+def test_concurrent_sales_confirmations_commit_exactly_one_copy(
+    tmp_path,
+    monkeypatch,
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.services.ingestion import importer as importer_module
+
+    monkeypatch.setattr(settings, "UPLOAD_STORAGE_DIR", tmp_path)
+
+    owner_id, headers = create_user()
+    business_ids = []
+
+    try:
+        business = create_business(headers)
+        business_id = business["id"]
+        business_ids.append(business_id)
+
+        create_and_confirm_products(
+            business_id,
+            headers,
+            b"sku,product_name,selling_price\nP990,Milk,50.00\n",
+        )
+
+        first_content = (
+            b"transaction_id,transaction_date,sku,quantity,unit_price,"
+            b"discount_amount,tax_amount,net_amount\n"
+            b"T990,2026-12-18T10:00:00+05:30,P990,1.000,50.00,"
+            b"0.00,0.00,50.00\n"
+        )
+
+        second_content = (
+            b"sku,transaction_id,transaction_date,quantity,unit_price,"
+            b"net_amount,source_note\n"
+            b"P990,T990,2026-12-18T10:00:00+05:30,1.000,50.00,"
+            b"50.00,another-file\n"
+        )
+
+        first = upload_csv(
+            business_id,
+            headers,
+            "sales",
+            "concurrent-first.csv",
+            first_content,
+        )
+        second = upload_csv(
+            business_id,
+            headers,
+            "sales",
+            "concurrent-second.csv",
+            second_content,
+        )
+
+        assert first.status_code == 201
+        assert second.status_code == 201
+        assert (
+            first.json()["file_sha256"]
+            != second.json()["file_sha256"]
+        )
+
+        batch_ids = [
+            first.json()["id"],
+            second.json()["id"],
+        ]
+
+        # Force both requests to complete their preflight query before
+        # either request is allowed to proceed with database insertion.
+        original_preflight = importer_module._preflight_conflicts
+        barrier = Barrier(2)
+
+        def synchronized_preflight(*args, **kwargs):
+            conflicts = original_preflight(*args, **kwargs)
+            barrier.wait(timeout=15)
+            return conflicts
+
+        monkeypatch.setattr(
+            importer_module,
+            "_preflight_conflicts",
+            synchronized_preflight,
+        )
+
+        def confirm(batch_id):
+            return confirm_import(
+                business_id,
+                batch_id,
+                headers,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(confirm, batch_id)
+                for batch_id in batch_ids
+            ]
+            responses = [
+                future.result(timeout=30)
+                for future in futures
+            ]
+
+        assert sorted(
+            response.status_code for response in responses
+        ) == [200, 409]
+
+        # The PostgreSQL unique constraint must permit exactly one line.
+        assert_count(SalesLineItem, business_id, 1)
+
+        with SessionLocal() as db:
+            batches = db.execute(
+                select(ImportBatch).where(
+                    ImportBatch.id.in_(
+                        [uuid.UUID(batch_id) for batch_id in batch_ids]
+                    )
+                )
+            ).scalars().all()
+
+            assert len(batches) == 2
+            assert sum(
+                batch.status == "imported"
+                for batch in batches
+            ) == 1
+            assert sum(
+                batch.status == "validated"
+                for batch in batches
+            ) == 1
+
+    finally:
+        cleanup([owner_id], business_ids)

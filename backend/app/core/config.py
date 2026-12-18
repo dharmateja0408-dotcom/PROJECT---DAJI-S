@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, ge=1, le=90)
     REFRESH_COOKIE_SECURE: bool = False
     UPLOAD_STORAGE_DIR: Path = PROJECT_ROOT / "var" / "uploads"
+    UPLOAD_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

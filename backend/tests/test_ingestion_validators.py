@@ -348,3 +348,37 @@ def test_invalid_business_timezone_is_rejected(tmp_path):
                 table,
                 business_timezone="Not/A_Timezone",
             )
+
+
+def test_sales_duplicate_exact_line_is_rejected(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "sales.csv",
+        "transaction_id,transaction_date,sku,quantity,unit_price,net_amount\n"
+        "T900,2026-12-18T10:00:00+05:30,P001,2.000,50.00,100.00\n"
+        "T900,2026-12-18T10:00:00+05:30,P001,2.000,50.00,100.00\n",
+        "sales",
+    )
+
+    assert result.can_import is False
+    assert result.valid_rows == 1
+    assert result.invalid_rows == 1
+    assert any(
+        issue.issue_code == "duplicate_row_key"
+        for issue in result.issues
+    )
+
+
+def test_sales_allows_different_products_in_same_transaction(tmp_path):
+    result = validate_csv(
+        tmp_path,
+        "sales.csv",
+        "transaction_id,transaction_date,sku,quantity,unit_price,net_amount\n"
+        "T901,2026-12-18T10:00:00+05:30,P001,2.000,50.00,100.00\n"
+        "T901,2026-12-18T10:00:00+05:30,P002,1.000,70.00,70.00\n",
+        "sales",
+    )
+
+    assert result.can_import is True
+    assert result.valid_rows == 2
+    assert result.invalid_rows == 0

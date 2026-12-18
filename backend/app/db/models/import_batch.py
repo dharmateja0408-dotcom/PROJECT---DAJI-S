@@ -147,3 +147,8 @@ class ImportBatch(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    source_file_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )

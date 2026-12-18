@@ -84,6 +84,7 @@ def _preflight_conflicts(
     sku_entries: list[tuple[int, str]] = []
     feedback_entries: list[tuple[int, str]] = []
     inventory_entries: list[tuple[int, str, Any]] = []
+    sales_entries: list[tuple[int, tuple[Any, ...]]] = []
 
     with open_parsed_file(file_path) as table:
         for row_number, row in iter_normalized_rows(
@@ -98,6 +99,23 @@ def _preflight_conflicts(
 
             elif dataset_type in {"sales", "inventory"}:
                 sku_entries.append((row_number, sku))
+
+                if dataset_type == "sales":
+                    sales_entries.append(
+                        (
+                            row_number,
+                            (
+                                row["transaction_id"],
+                                row["transaction_date"],
+                                row["sku"],
+                                row["quantity"],
+                                row["unit_price"],
+                                row["discount_amount"] or 0,
+                                row["tax_amount"] or 0,
+                                row["net_amount"],
+                            ),
+                        )
+                    )
 
                 if dataset_type == "inventory":
                     inventory_entries.append(
@@ -186,6 +204,42 @@ def _preflight_conflicts(
                     "feedback_id",
                     "existing_feedback_id",
                     "This feedback ID already exists in the business.",
+                )
+
+    if dataset_type == "sales" and sales_entries:
+        sales_columns = (
+            SalesLineItem.transaction_id,
+            SalesLineItem.transaction_date,
+            SalesLineItem.sku,
+            SalesLineItem.quantity,
+            SalesLineItem.unit_price,
+            SalesLineItem.discount_amount,
+            SalesLineItem.tax_amount,
+            SalesLineItem.net_amount,
+        )
+
+        candidate_keys = sorted(
+            {values for _, values in sales_entries}
+        )
+        existing_keys: set[tuple[Any, ...]] = set()
+
+        for chunk in _chunks(candidate_keys, QUERY_BATCH_SIZE):
+            result = db.execute(
+                select(*sales_columns).where(
+                    SalesLineItem.business_id == batch.business_id,
+                    tuple_(*sales_columns).in_(chunk),
+                )
+            ).all()
+
+            existing_keys.update(tuple(row) for row in result)
+
+        for row_number, values in sales_entries:
+            if values in existing_keys:
+                add_conflict(
+                    row_number,
+                    "transaction_id",
+                    "duplicate_sales_line",
+                    "This exact sales line already exists in the business.",
                 )
 
     if dataset_type == "inventory" and inventory_entries:

@@ -40,6 +40,18 @@ class SalesLineItem(Base):
             "source_row_number",
             name="uq_sales_batch_source_row",
         ),
+        UniqueConstraint(
+            "business_id",
+            "transaction_id",
+            "transaction_date",
+            "sku",
+            "quantity",
+            "unit_price",
+            "discount_amount",
+            "tax_amount",
+            "net_amount",
+            name="uq_sales_business_exact_line",
+        ),
         CheckConstraint(
             "source_row_number >= 2",
             name="ck_sales_source_row_number",

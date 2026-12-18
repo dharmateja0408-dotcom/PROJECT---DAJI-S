@@ -132,6 +132,16 @@ DATASET_SCHEMAS: dict[str, DatasetSchema] = {
             "unit_price",
             "net_amount",
         ),
+        unique_key=(
+            "transaction_id",
+            "transaction_date",
+            "sku",
+            "quantity",
+            "unit_price",
+            "discount_amount",
+            "tax_amount",
+            "net_amount",
+        ),
     ),
     "inventory": DatasetSchema(
         fields={
