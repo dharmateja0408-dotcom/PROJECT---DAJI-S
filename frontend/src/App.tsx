@@ -4,6 +4,10 @@ import BackendStatus from "./components/BackendStatus";
 import { useAuth } from "./auth/AuthContext";
 import TeamManagement from "./pages/TeamManagement";
 import Imports from "./pages/Imports";
+import SalesIntelligence from "./pages/SalesIntelligence";
+import InventoryIntelligence from "./pages/InventoryIntelligence";
+import CustomerIntelligence from "./pages/CustomerIntelligence";
+import SentimentAnalysis from "./pages/SentimentAnalysis";
 
 import {
   Activity,
@@ -564,7 +568,15 @@ function App() {
                 </article>
               </section>
             </>
-                    ) : activePage === "Data Imports" ? (
+                    ) : activePage === "Sentiment Analysis" ? (
+            <SentimentAnalysis />
+          ) : activePage === "Customer Intelligence" ? (
+            <CustomerIntelligence />
+          ) : activePage === "Inventory Intelligence" ? (
+            <InventoryIntelligence />
+          ) : activePage === "Sales Intelligence" ? (
+            <SalesIntelligence />
+          ) : activePage === "Data Imports" ? (
             <Imports />
           ) : activePage === "Settings" ? (
             <TeamManagement />

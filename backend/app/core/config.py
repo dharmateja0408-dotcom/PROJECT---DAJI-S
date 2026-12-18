@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     UPLOAD_STORAGE_DIR: Path = PROJECT_ROOT / "var" / "uploads"
     UPLOAD_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
 
+    # Local-only AI inference configuration.
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_MODEL: str = "qwen3.5:4b"
+    OLLAMA_TIMEOUT_SECONDS: int = Field(default=180, ge=15, le=600)
+    SENTIMENT_PROMPT_VERSION: str = "v1"
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
