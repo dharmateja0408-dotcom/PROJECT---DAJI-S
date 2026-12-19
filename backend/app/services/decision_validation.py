@@ -18,6 +18,7 @@ RULE_POLICY = {
     "SAL-001": ("sales", "medium", "sales"),
     "SAL-002": ("sales", "medium", "sales"),
     "CUS-001": ("customer_feedback", "low", "sentiment"),
+    "MKT-001": ("market", "low", "market"),
 }
 
 
@@ -229,6 +230,40 @@ def _validate_rule(context, item):
                 item, "sales", "transaction_count", observed_value="0",
                 scope="decision_period", observed_on=period_end,
             )
+        )
+
+    if rule_id == "MKT-001":
+        products = item.get("affected_products", [])
+        if len(products) != 1 or len(evidence) != 1:
+            return False
+        supplied = products[0]
+        sku = supplied.get("sku")
+        matches = [
+            row for row in context.get("market", {}).get("product_opportunities", [])
+            if row.get("local_sku") == sku
+        ]
+        if len(matches) != 1:
+            return False
+        source = matches[0]
+        competitor_count = _integer(source.get("comparable_competitor_count"))
+        local_price = _decimal(source.get("local_selling_price"))
+        median_price = _decimal(source.get("median_competitor_price"))
+        difference_percent = _decimal(source.get("local_minus_median_percent"))
+        if (
+            source.get("signal") != "local_price_above_competitor_median"
+            or competitor_count < 2
+            or local_price is None or median_price is None or median_price <= 0
+            or difference_percent is None or local_price <= median_price
+            or supplied.get("product_name") != source.get("product_name")
+        ):
+            return False
+        expected_value = (
+            f"{difference_percent}% above competitor median across "
+            f"{competitor_count} competitors"
+        )
+        return _evidence(
+            item, "market", "local_price_vs_competitor_median",
+            observed_value=expected_value, scope="as_of_generated_at",
         )
 
     if rule_id == "CUS-001":

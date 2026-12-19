@@ -10,6 +10,9 @@ import CustomerIntelligence from "./pages/CustomerIntelligence";
 import SentimentAnalysis from "./pages/SentimentAnalysis";
 import PredictiveIntelligence from "./pages/PredictiveIntelligence";
 import DecisionHub from "./pages/DecisionHub";
+import MarketIntelligence from "./pages/MarketIntelligence";
+import Assistant from "./pages/Assistant";
+import Reports from "./pages/Reports";
 
 import {
   Activity,
@@ -570,7 +573,9 @@ function App() {
                 </article>
               </section>
             </>
-                    ) : activePage === "Recommendations" ? (
+                    ) : activePage === "Market Intelligence" ? (
+            <MarketIntelligence />
+          ) : activePage === "Recommendations" ? (
             <DecisionHub />
           ) : activePage === "Predictive Intelligence" ? (
             <PredictiveIntelligence />
@@ -584,6 +589,10 @@ function App() {
             <SalesIntelligence />
           ) : activePage === "Data Imports" ? (
             <Imports />
+          ) : activePage === "Reports" ? (
+            <Reports />
+          ) : activePage === "DAJIS AI Assistant" ? (
+            <Assistant />
           ) : activePage === "Settings" ? (
             <TeamManagement />
           ) : (

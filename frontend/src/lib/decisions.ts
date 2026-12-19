@@ -6,7 +6,8 @@ export type DecisionCategory =
   | "inventory"
   | "availability"
   | "sales"
-  | "customer_feedback";
+  | "customer_feedback"
+  | "market";
 
 export type DecisionLifecycleStatus =
   | "pending"

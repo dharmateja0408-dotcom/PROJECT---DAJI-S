@@ -8,6 +8,7 @@ from app.services.customer_intelligence import (
     get_customer_intelligence_summary,
 )
 from app.services.inventory_analytics import get_inventory_summary
+from app.services.market_advanced_insights import get_market_advanced_insights
 from app.services.predictive_forecasting import get_predictive_forecast
 from app.services.sales_analytics import get_sales_summary
 from app.services.sentiment_analysis import get_sentiment_summary
@@ -28,6 +29,7 @@ def _build_data_quality(
     sentiment: dict,
     predictive: dict,
     readiness: dict,
+    market: dict,
 ) -> dict:
     # Sales coverage is an owner/manager declaration, not independent
     # verification of the POS source.
@@ -226,6 +228,43 @@ def _build_data_quality(
             or ["The revenue forecast is not currently available."],
         )
 
+    market_coverage = market.get("coverage", {})
+    market_total = int(market_coverage.get("total_active_mappings", 0) or 0)
+    market_analyzed = int(market_coverage.get("analyzed_active_mappings", 0) or 0)
+    market_verified = int(market_coverage.get("mappings_with_verified_observation", 0) or 0)
+    market_comparable = int(market_coverage.get("mappings_with_current_comparable_price", 0) or 0)
+    market_truncated = bool(market_coverage.get("mappings_truncated", False))
+
+    if market_total == 0:
+        market_quality = _source_quality(
+            "no_data",
+            ["No active competitor-product mappings are registered for market analysis."],
+        )
+    elif market_verified == 0:
+        market_quality = _source_quality(
+            "partial",
+            [
+                f"{market_total} active mappings exist, but none has a verified market observation.",
+                "Unverified and rejected observations are excluded from decision intelligence.",
+            ],
+        )
+    elif market_truncated or market_comparable < market_analyzed or market_analyzed < market_total:
+        reasons = [
+            f"{market_comparable} of {market_analyzed} analyzed active mappings have fresh, compatible verified prices.",
+            f"{market_total - market_verified} active mappings have no verified observation." if market_total > market_verified else "Some mappings have stale or incompatible latest observations.",
+        ]
+        if market_truncated:
+            reasons.append("The market mapping analysis limit was reached; coverage is calculated over the analyzed subset.")
+        market_quality = _source_quality("partial", reasons)
+    else:
+        market_quality = _source_quality(
+            "complete",
+            [
+                f"All {market_total} active mappings have fresh, compatible verified competitor prices.",
+                "Market signals are descriptive and do not account for margin or demand elasticity.",
+            ],
+        )
+
     qualities = [
         sales_quality,
         inventory_quality,
@@ -233,6 +272,7 @@ def _build_data_quality(
         sentiment_quality,
         availability_quality,
         predictive_quality,
+        market_quality,
     ]
 
     statuses = {item["status"] for item in qualities}
@@ -261,6 +301,7 @@ def _build_data_quality(
         "sentiment": sentiment_quality,
         "availability": availability_quality,
         "predictive": predictive_quality,
+        "market": market_quality,
     }
 
 
@@ -347,6 +388,12 @@ def build_decision_context(
 
     readiness = forecast_result["readiness"]
     availability_summary = readiness["availability_summary"]
+    market_summary = get_market_advanced_insights(
+        db,
+        business_id=business.id,
+        window_days=lookback_days,
+        evaluated_at=now,
+    )
 
     data_quality = _build_data_quality(
         sales=sales_summary,
@@ -355,6 +402,7 @@ def build_decision_context(
         sentiment=sentiment_summary,
         predictive=forecast_result,
         readiness=readiness,
+        market=market_summary,
     )
 
     return {
@@ -422,6 +470,7 @@ def build_decision_context(
             ),
             "aspect_summary": sentiment_summary["aspect_summary"],
         },
+        "market": market_summary,
         "predictive": {
             "generated_at": forecast_result["generated_at"],
             "lookback_days": forecast_result["lookback_days"],

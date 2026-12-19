@@ -42,4 +42,15 @@ market intelligence and AI-assisted decision support.
 
 ## Project Status
 
-Initial workspace and architecture planning.
+**Implementation status: feature build in progress; final integration validation is pending.**
+
+As of 19 December 2026, the local development branch contains the core retail analytics platform, market intelligence, predictive foundations, the evidence-backed Decision Hub, the local Ollama assistant, and business report exports. The M9.2 assistant and M10.1 reports implementations have been added locally, but the complete end-to-end regression pass has intentionally been deferred until feature development is finished. Do not treat this branch as production-ready until the release checklist is completed.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Local development](docs/LOCAL_DEVELOPMENT.md)
+- [Security and data handling](docs/SECURITY.md)
+- [Known limitations](docs/KNOWN_LIMITATIONS.md)
+- [Development roadmap](docs/ROADMAP.md)
+- [Release checklist](docs/RELEASE_CHECKLIST.md)

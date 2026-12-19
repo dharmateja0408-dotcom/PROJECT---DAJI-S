@@ -161,6 +161,7 @@ def test_all_business_roles_can_read_decision_context(
             "sentiment",
             "availability",
             "predictive",
+            "market",
         }
 
 

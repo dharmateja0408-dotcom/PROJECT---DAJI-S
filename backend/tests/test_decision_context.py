@@ -41,6 +41,8 @@ def quality_inputs():
             "observed_product_sales_forecast_ready": True,
             "blockers": [],
         },
+
+        "market": {"coverage": {"total_active_mappings": 1, "analyzed_active_mappings": 1, "mappings_with_verified_observation": 1, "mappings_with_current_comparable_price": 1, "mappings_truncated": False}},
     }
 
 
@@ -287,6 +289,25 @@ def test_build_context_uses_business_timezone_and_excludes_private_details(
         decision_context, "get_predictive_forecast", fake_forecast
     )
 
+    market_summary = {
+        "coverage": {
+            "total_active_mappings": 1,
+            "analyzed_active_mappings": 1,
+            "mappings_with_verified_observation": 1,
+            "mappings_with_current_comparable_price": 1,
+            "mappings_truncated": False,
+        },
+        "product_opportunities": [],
+    }
+
+    def fake_market(received_db, **kwargs):
+        calls["market"] = (received_db, kwargs)
+        return market_summary
+
+    monkeypatch.setattr(
+        decision_context, "get_market_advanced_insights", fake_market
+    )
+
     context = decision_context.build_decision_context(
         db,
         business=business,
@@ -349,6 +370,13 @@ def test_build_context_uses_business_timezone_and_excludes_private_details(
     assert forecast_args["horizon_days"] == 7
     assert forecast_args["product_limit"] == 20
     assert forecast_args["evaluated_at"] == EVALUATED_AT
+
+    market_args = calls["market"][1]
+    assert market_args == {
+        "business_id": BUSINESS_ID,
+        "window_days": 90,
+        "evaluated_at": EVALUATED_AT,
+    }
 
     # Private detail returned by lower-level services must not escape.
     serialized_context = repr(context)

@@ -568,6 +568,67 @@ def generate_decision_recommendations(context: dict) -> dict:
                 )
             )
 
+    # MKT-001: descriptive price-position alert, never an instruction to reprice.
+    market = context.get("market", {})
+    for opportunity in market.get("product_opportunities", []):
+        if opportunity.get("signal") != "local_price_above_competitor_median":
+            continue
+        sku = str(opportunity.get("local_sku", "")).strip()
+        name = str(opportunity.get("product_name", sku)).strip()
+        competitor_count = _as_int(opportunity.get("comparable_competitor_count"))
+        local_price = _as_decimal(opportunity.get("local_selling_price"))
+        median_price = _as_decimal(opportunity.get("median_competitor_price"))
+        difference_percent = _as_decimal(opportunity.get("local_minus_median_percent"))
+        if (
+            not sku or not name or competitor_count < 2
+            or local_price is None or median_price is None or median_price <= 0
+            or difference_percent is None or local_price <= median_price
+        ):
+            continue
+        observed_value = (
+            f"{difference_percent}% above competitor median across "
+            f"{competitor_count} competitors"
+        )
+        recommendations.append(
+            _recommendation(
+                business_id=business_id,
+                rule_id="MKT-001",
+                subject=sku,
+                category="market",
+                priority="low",
+                title=f"Review competitor price position: {name}",
+                summary=(
+                    f"The current catalogue price for {name} is "
+                    f"{difference_percent}% above the median of "
+                    f"{competitor_count} competitors' latest fresh, "
+                    "compatible verified prices."
+                ),
+                action=(
+                    "Review the underlying observations alongside product cost, "
+                    "gross margin, stock and customer response before making "
+                    "any pricing decision."
+                ),
+                evidence=[
+                    _evidence(
+                        "market",
+                        "local_price_vs_competitor_median",
+                        observed_value,
+                        "as_of_generated_at",
+                        note=(
+                            f"Local catalogue price: INR {local_price}; median competitor price: "
+                            f"INR {median_price}; unit: {opportunity.get('price_unit')}."
+                        ),
+                    )
+                ],
+                products=[{"sku": sku, "product_name": name}],
+                limitations=[
+                    "This is a descriptive comparison, not a pricing recommendation.",
+                    "The comparison excludes stale, unverified, rejected, non-INR and unit-incompatible observations.",
+                    "It does not account for cost, margin, demand elasticity, promotions outside recorded observations, or customer behaviour.",
+                ],
+            )
+        )
+
     recommendations.sort(
         key=lambda item: (
             _PRIORITY_ORDER[item["priority"]],

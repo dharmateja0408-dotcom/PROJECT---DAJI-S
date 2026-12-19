@@ -11,6 +11,7 @@ from app.schemas.customer_intelligence import (
     RatingDistributionRead,
 )
 from app.schemas.inventory import InventoryProductRead
+from app.schemas.market_advanced_insights import MarketAdvancedInsightsResponse
 from app.schemas.predictive import PredictiveReadinessRead
 from app.schemas.product_availability import ProductAvailabilitySummaryRead
 from app.schemas.predictive_forecast import (
@@ -105,6 +106,7 @@ class DecisionDataQualityRead(BaseModel):
     sentiment: DecisionSourceQualityRead
     availability: DecisionSourceQualityRead
     predictive: DecisionSourceQualityRead
+    market: DecisionSourceQualityRead
 
 
 class DecisionContextRead(BaseModel):
@@ -123,5 +125,6 @@ class DecisionContextRead(BaseModel):
     availability: ProductAvailabilitySummaryRead
     sentiment: DecisionSentimentContextRead
     predictive: DecisionPredictiveContextRead
+    market: MarketAdvancedInsightsResponse
 
     data_quality: DecisionDataQualityRead
