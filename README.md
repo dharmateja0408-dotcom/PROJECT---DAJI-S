@@ -42,11 +42,13 @@ market intelligence and AI-assisted decision support.
 
 ## Project Status
 
-**Implementation status: feature-complete; local and GitHub automated validation passed.**
+**Implementation status: M1–M10 feature-complete; automated validation passed.**
 
-As of 20 December 2026, DAJIS includes core retail analytics, predictive intelligence, market intelligence, an evidence-backed Decision Hub, a local Ollama AI Assistant with PostgreSQL-backed per-user rate limits, and business intelligence reports with CSV/JSON exports.
+As of 20 December 2026, the current DAJIS scope includes core retail analytics, predictive intelligence, market intelligence, an evidence-backed Decision Hub, a local Ollama AI Assistant with PostgreSQL-backed per-user rate limits, and business intelligence reports with CSV/JSON exports.
 
-The combined M7–M10 release passed 342 backend tests, Python compilation, frontend production build and lint, clean PostgreSQL migration verification, and GitHub Actions CI on PR #4. The project is feature-complete for its current academic scope, but is not yet production-ready. Manual full-page/responsive/accessibility validation and deployment/operational security work remain; see the release checklist.
+The M7–M10 release was merged into `main` through [PR #4](https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S/pull/4). The post-merge GitHub Actions workflow completed successfully on the merge commit: backend tests and migrations, clean PostgreSQL migration verification, Alembic consistency, Python compilation, frontend production build and lint all passed. The local backend suite also completed with **342 passing tests**.
+
+DAJIS is feature-complete for its current academic project scope, but **is not yet production-ready**. Remaining work includes full manual UI/responsive/accessibility validation, deployment configuration, production security and operational hardening, backup/restore verification, dependency auditing and load testing. See the release checklist and known limitations before any production deployment.
 
 ## Documentation
 
