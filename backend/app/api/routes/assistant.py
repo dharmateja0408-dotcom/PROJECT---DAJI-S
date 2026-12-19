@@ -29,6 +29,7 @@ from app.services.assistant import (
     AssistantOutputError,
     AssistantUnavailableError,
     generate_assistant_answer,
+    build_deterministic_sales_summary,
     run_approved_analytics_tools,
 )
 
@@ -197,10 +198,20 @@ def send_assistant_message(
             {"role": row.role, "content": row.content}
             for row in reversed(history_rows)
         ]
-        output = generate_assistant_answer(
+        deterministic_sales_summary = build_deterministic_sales_summary(
             question_history=history,
             analytics_snapshot=snapshot,
         )
+
+        if deterministic_sales_summary is None:
+            output = generate_assistant_answer(
+                question_history=history,
+                analytics_snapshot=snapshot,
+            )
+            response_model_name = settings_model_name()
+        else:
+            output = deterministic_sales_summary
+            response_model_name = "DAJIS verified analytics"
     except AssistantUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -224,7 +235,7 @@ def send_assistant_message(
         content=output.answer,
         message_metadata={
             "sources": output.sources,
-            "model": settings_model_name(),
+            "model": response_model_name,
             "tools_used": snapshot["tools_used"],
             "context_generated_at": business_context["generated_at"],
             "data_quality_status": business_context["data_quality"]["overall_status"],
