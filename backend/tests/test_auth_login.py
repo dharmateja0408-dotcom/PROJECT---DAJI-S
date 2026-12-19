@@ -126,3 +126,35 @@ def test_inactive_user_cannot_login():
 
     finally:
         delete_test_user(user_id)
+
+
+def test_current_user_rejects_expired_access_token():
+    from datetime import UTC, datetime, timedelta
+
+    import jwt
+
+    from app.core.config import settings
+
+    now = datetime.now(UTC)
+
+    token = jwt.encode(
+        {
+            "sub": str(uuid.uuid4()),
+            "iat": now - timedelta(minutes=10),
+            "exp": now - timedelta(minutes=5),
+            "iss": settings.JWT_ISSUER,
+            "aud": settings.JWT_AUDIENCE,
+            "type": "access",
+            "jti": str(uuid.uuid4()),
+        },
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
