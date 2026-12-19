@@ -46,7 +46,7 @@ market intelligence and AI-assisted decision support.
 
 As of 20 December 2026, the current DAJIS scope includes core retail analytics, predictive intelligence, market intelligence, an evidence-backed Decision Hub, a local Ollama AI Assistant with PostgreSQL-backed per-user rate limits, and business intelligence reports with CSV/JSON exports.
 
-The M7–M10 release was merged into `main` through [PR #4](https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S/pull/4). The post-merge GitHub Actions workflow completed successfully on the merge commit: backend tests and migrations, clean PostgreSQL migration verification, Alembic consistency, Python compilation, frontend production build and lint all passed. The local backend suite also completed with **342 passing tests**.
+The M7–M10 release was merged into `main` through [PR #4](https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S/pull/4). The live-data Overview and Assistant sales-summary corrections were subsequently merged through [PR #6](https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S/pull/6). The latest PR #6 GitHub Actions run (#7) passed both jobs: backend tests and migrations, and frontend production build and lint. The latest local backend suite completed with **347 passing tests**. Frontend production build passed; lint reported 0 errors and 7 existing warnings.
 
 DAJIS is feature-complete for its current academic project scope, but **is not yet production-ready**. Remaining work includes full manual UI/responsive/accessibility validation, deployment configuration, production security and operational hardening, backup/restore verification, dependency auditing and load testing. See the release checklist and known limitations before any production deployment.
 

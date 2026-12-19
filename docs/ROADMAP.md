@@ -1,6 +1,6 @@
 # DAJIS — Development Roadmap and Status
 
-**Status snapshot: 19 December 2026.** Status below describes the current local development work. Features added to the local `jahnavi` branch are not necessarily present on GitHub `main`; no commit or push is implied by this document.
+**Status snapshot: 20 December 2026.** This roadmap reflects the implementation merged into GitHub `main` through commit `6708c0a`.
 
 ## M1 — Foundation
 
@@ -28,7 +28,7 @@
 
 ## M7 — Market Intelligence
 
-**Implementation status: implemented locally; final integration validation pending.** Includes competitor and source registries, SKU mappings, verified observations, comparison and market insight services, coverage/freshness details, and MKT-001 market price-position alerts in the Decision Hub. Market observations are not a live market feed.
+**Implementation status: complete for the current project scope.** Competitor and source registries, SKU mappings, verified observations, comparison and market insight services, coverage/freshness details, and MKT-001 market price-position alerts are merged into `main` through PR #4. Market observations are not a live market feed.
 
 ## M8 — Predictive Intelligence Expansion
 
@@ -36,11 +36,11 @@
 
 ## M9 — Unified AI Decision Engine
 
-**Implementation status: implemented locally; final end-to-end validation pending.** The Decision Hub combines analytics context with deterministic, independently validated recommendations. M9.1 adds market signals. M9.2 adds business/user-scoped conversation history and a local Ollama assistant that receives only fixed, read-only analytics results and validated recommendations. The assistant does not receive arbitrary SQL execution capability.
+**Implementation status: implemented and merged.** The Decision Hub combines analytics context with deterministic, independently validated recommendations. It includes market signals, business/user-scoped conversation history, and a local Ollama assistant using fixed, read-only analytics results and validated recommendations. PR #6 adds deterministic recorded-sales summaries and routes custom-period or extended-analysis requests through the context-aware assistant.
 
 ## M10 — Quality, Reports, and Release
 
-**Implementation status: in progress.** M10.1 adds a read-only business intelligence report API and browser-side CSV/JSON exports. M10.2 adds architecture, local development, security, limitations, and release documentation. Comprehensive integration/regression testing, security review, performance checks, and final release verification remain outstanding.
+**Implementation status: complete for the current academic project scope.** M10 includes the read-only report API, browser-side CSV/JSON exports, architecture and operational documentation, release documentation, and GitHub Actions CI. Production security review, manual UI/accessibility validation, performance testing, deployment, and operational verification remain outstanding.
 
 ## Release gate
 
