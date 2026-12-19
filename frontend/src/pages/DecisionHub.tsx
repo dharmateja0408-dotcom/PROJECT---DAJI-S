@@ -6,6 +6,7 @@ import {
   Clock3,
   Database,
   Filter,
+  Globe,
   History,
   Lightbulb,
   Package,
@@ -56,6 +57,7 @@ const categoryIcons = {
   availability: Package,
   sales: ShoppingCart,
   customer_feedback: Users,
+  market: Globe,
 };
 
 function priorityLabel(priority: DecisionPriority): string {

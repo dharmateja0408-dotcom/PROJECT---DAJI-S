@@ -13,6 +13,7 @@ DecisionCategory = Literal[
     "availability",
     "sales",
     "customer_feedback",
+    "market",
 ]
 
 DecisionEvidenceSource = Literal[
@@ -21,6 +22,7 @@ DecisionEvidenceSource = Literal[
     "availability",
     "predictive_readiness",
     "sentiment",
+    "market",
 ]
 
 DecisionEvidenceScope = Literal[

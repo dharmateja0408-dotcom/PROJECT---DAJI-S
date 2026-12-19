@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_MODEL: str = "qwen3.5:4b"
     OLLAMA_TIMEOUT_SECONDS: int = Field(default=180, ge=15, le=600)
+    ASSISTANT_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=1, le=1000)
+    ASSISTANT_RATE_LIMIT_PER_HOUR: int = Field(default=60, ge=1, le=10000)
     SENTIMENT_PROMPT_VERSION: str = "v1"
 
     model_config = SettingsConfigDict(
