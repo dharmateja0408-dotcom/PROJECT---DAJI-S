@@ -322,3 +322,91 @@ def test_assistant_hourly_rate_limit_returns_retry_after(
     assert blocked.status_code == 429, blocked.text
     assert 1 <= int(blocked.headers["Retry-After"]) <= 3600
     assert len(calls) == 1
+
+
+def test_recorded_sales_summary_uses_verified_metrics_without_ollama(
+    decision_api_context,
+    monkeypatch,
+):
+    business = decision_api_context["business"]
+    owner = decision_api_context["members"]["owner"]
+    conversation = create_conversation(business, owner["headers"])
+
+    snapshot = {
+        "business_snapshot": {
+            "business_name": "DAJIS Test Grocery",
+            "generated_at": "2026-12-20T01:00:00+05:30",
+            "period": {
+                "start_date": "2026-09-21",
+                "end_date": "2026-12-19",
+                "timezone": "Asia/Kolkata",
+                "lookback_days": 90,
+            },
+            "sales": {
+                "total_revenue": "439.00",
+                "transaction_count": 3,
+                "average_order_value": "146.33",
+                "units_sold": "6.000",
+                "daily_sales": [
+                    {
+                        "sale_date": "2026-12-17",
+                        "revenue": "439.00",
+                        "line_count": 3,
+                    }
+                ],
+            },
+            "data_quality": {
+                "overall_status": "limited",
+                "sales": {
+                    "status": "partial",
+                    "reasons": [
+                        "The requested period has incomplete active sales coverage declarations."
+                    ],
+                },
+            },
+        },
+        "validated_decisions": {"recommendations": []},
+        "tools_used": ["get_business_intelligence_snapshot"],
+    }
+
+    monkeypatch.setattr(
+        assistant_routes,
+        "run_approved_analytics_tools",
+        lambda db, received_business: snapshot,
+    )
+
+    def ollama_must_not_be_called(**kwargs):
+        raise AssertionError(
+            "Ollama must not generate explicit recorded-sales totals."
+        )
+
+    monkeypatch.setattr(
+        assistant_routes,
+        "generate_assistant_answer",
+        ollama_must_not_be_called,
+    )
+
+    question = (
+        "Summarize recorded sales for DAJIS Test Grocery. "
+        "Include net revenue, distinct transaction count, units sold, "
+        "average order value, sales dates and data limitations."
+    )
+
+    response = client.post(
+        messages_url(business["id"], conversation["id"]),
+        headers=owner["headers"],
+        json={"content": question},
+    )
+
+    assert response.status_code == 201, response.text
+    answer = response.json()
+
+    assert "₹439.00" in answer["content"]
+    assert "Distinct transactions: 3." in answer["content"]
+    assert "6.000" in answer["content"]
+    assert "₹146.33" in answer["content"]
+    assert "17 December 2026" in answer["content"]
+    assert "incomplete active sales coverage declarations" in answer["content"]
+    assert "zero-sales dates" in answer["content"]
+    assert answer["sources"] == ["sales"]
+    assert answer["model"] == "DAJIS verified analytics"
