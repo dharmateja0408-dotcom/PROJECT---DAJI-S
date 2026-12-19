@@ -1,7 +1,7 @@
 # DAJIS Release Checklist
 
-**Current status: FEATURE-COMPLETE; LOCAL VALIDATION PASSED; GITHUB RELEASE PENDING.**
-The combined M7–M10 implementation and assistant rate limiting have passed the recorded local backend, migration, Python compilation, and frontend build checks. This is not a production-readiness or security-certification claim. Items that require a clean disposable database, exhaustive manual UI verification, deployment, or operational controls remain open below.
+**Status at 20 December 2026: FEATURE-COMPLETE; LOCAL VALIDATION PASSED; GITHUB CI PASSED; PR #4 OPEN.**
+The combined M7–M10 implementation and assistant rate limiting passed local validation and both GitHub Actions CI jobs. This is not a production-readiness or security-certification claim. Manual UI verification, deployment, and operational controls remain open below.
 
 ## 1. Repository and migration integrity
 
@@ -68,7 +68,7 @@ The combined M7–M10 implementation and assistant rate limiting have passed the
 
 ## Current known status (2026-12-20)
 
-- M7 market intelligence, M9 Decision Hub integration and local AI Assistant, and M10 reports/documentation are present on the local `m7-m10-project-completion` release branch.
+- M7 market intelligence, M9 Decision Hub integration and local AI Assistant, and M10 reports/documentation are published on `m7-m10-project-completion` and included in PR #4.
 - Assistant per-user rate limiting is implemented with PostgreSQL-backed atomic minute/hour counters (defaults: 10/minute and 60/hour), HTTP 429, and `Retry-After`.
 - The local database was upgraded through `f3a9c2d7e1b5`; `alembic heads` reported one head and `alembic check` reported no new upgrade operations.
 - Full backend suite: **342 passed, 3 existing Starlette TestClient cookie deprecation warnings**.
@@ -76,6 +76,6 @@ The combined M7–M10 implementation and assistant rate limiting have passed the
 - Frontend `npm run build`: passed; Vite reports a large JavaScript chunk warning (about 1.03 MB minified).
 - Frontend `npm run lint`: 0 errors and 7 warnings in existing React components/hooks.
 - Reports CSV/JSON downloads were manually confirmed with data; CSV formula-injection protection was added afterward and the frontend build passed.
-- GitHub `main` was last checked at M6 commit `1db616e79424861d8e6b799f031147c0eb6043cd`; M7–M10 and rate-limit work remain local until the release branch/PR is published.
+- GitHub `main` base commit: `1db616e79424861d8e6b799f031147c0eb6043cd`. The M7–M10 and rate-limit release is published on the remote branch and under review in PR #4.
 - Remaining pre-release checks: final manual navigation/empty/error/responsive UI pass and GitHub PR review/CI.
 - Production-only work remains: HTTPS/cookie configuration, deployment-origin and proxy review, backup/restore, dependency vulnerability review, observability, and operational load testing. Do not describe the project as production-ready until these are completed.

@@ -39,4 +39,4 @@ This list records important interpretation and scope limits. Update it when impl
 
 ## Release validation
 
-The combined release branch passed the full backend regression suite, Python compilation, frontend production build and lint, clean-database migration chain, latest-migration downgrade/re-upgrade, and Alembic consistency check. Comprehensive manual UI coverage and production operational validation remain open.
+The combined release branch passed the full backend regression suite (342 tests), Python compilation, frontend production build and lint, clean-database migration chain, latest-migration downgrade/re-upgrade, Alembic consistency check, and GitHub Actions CI on PR #4. Comprehensive manual UI coverage and production operational validation remain open.

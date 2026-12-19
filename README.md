@@ -42,9 +42,11 @@ market intelligence and AI-assisted decision support.
 
 ## Project Status
 
-**Implementation status: feature build in progress; final integration validation is pending.**
+**Implementation status: feature-complete; local and GitHub automated validation passed.**
 
-As of 19 December 2026, the local development branch contains the core retail analytics platform, market intelligence, predictive foundations, the evidence-backed Decision Hub, the local Ollama assistant, and business report exports. The M9.2 assistant and M10.1 reports implementations have been added locally, but the complete end-to-end regression pass has intentionally been deferred until feature development is finished. Do not treat this branch as production-ready until the release checklist is completed.
+As of 20 December 2026, DAJIS includes core retail analytics, predictive intelligence, market intelligence, an evidence-backed Decision Hub, a local Ollama AI Assistant with PostgreSQL-backed per-user rate limits, and business intelligence reports with CSV/JSON exports.
+
+The combined M7–M10 release passed 342 backend tests, Python compilation, frontend production build and lint, clean PostgreSQL migration verification, and GitHub Actions CI on PR #4. The project is feature-complete for its current academic scope, but is not yet production-ready. Manual full-page/responsive/accessibility validation and deployment/operational security work remain; see the release checklist.
 
 ## Documentation
 
