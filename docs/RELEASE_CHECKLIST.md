@@ -1,7 +1,6 @@
 # DAJIS Release Checklist
 
 **Status at 20 December 2026: FEATURE-COMPLETE FOR CURRENT ACADEMIC SCOPE; PR #3, PR #4, AND PR #6 MERGED; LATEST GITHUB CI PASSED.** The latest local backend suite completed with 347 passing tests. PR #6 GitHub Actions run #7 passed both backend tests/migrations and frontend build/lint jobs. This is not a production-readiness or security-certification claim. Manual UI, responsive/accessibility, deployment, security, and operational checks remain open below.
-The M7–M10 implementation, assistant rate limiting, and subsequent PR #6 Overview and Assistant fixes passed local validation and GitHub Actions CI. Passing CI is not a production-readiness or security-certification claim. Manual UI verification, deployment, and operational controls remain open below.
 
 ## 1. Repository and migration integrity
 
