@@ -3,6 +3,9 @@ from fastapi import FastAPI
 from app.api.routes.auth import router as auth_router
 from app.api.routes.businesses import router as businesses_router
 from app.api.routes.customer_intelligence import router as customer_intelligence_router
+from app.api.routes.decision_context import router as decision_context_router
+from app.api.routes.decision_recommendations import router as decision_recommendations_router
+from app.api.routes.decision_tracking import router as decision_tracking_router
 from app.api.routes.health import router as health_router
 from app.api.routes.imports import router as imports_router
 from app.api.routes.inventory import router as inventory_router
@@ -24,6 +27,9 @@ app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(businesses_router)
 app.include_router(customer_intelligence_router)
+app.include_router(decision_context_router)
+app.include_router(decision_recommendations_router)
+app.include_router(decision_tracking_router)
 app.include_router(memberships_router)
 app.include_router(imports_router)
 app.include_router(inventory_router)

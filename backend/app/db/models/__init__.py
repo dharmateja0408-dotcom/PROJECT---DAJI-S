@@ -1,3 +1,4 @@
+from app.db.models.decision_tracking import DecisionRecommendationEvent, DecisionRecommendationState
 from app.db.models.auth_session import AuthRefreshToken, AuthSession
 from app.db.models.business import Business
 from app.db.models.customer_feedback import CustomerFeedback
@@ -13,6 +14,8 @@ from app.db.models.sentiment_analysis import SentimentAnalysis
 from app.db.models.user import User
 
 __all__ = [
+    "DecisionRecommendationEvent",
+    "DecisionRecommendationState",
     "User",
     "Business",
     "BusinessMembership",
