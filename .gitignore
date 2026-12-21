@@ -38,5 +38,6 @@ build/
 tmp/
 temp/
 
-# Private uploaded business data
+# Private uploaded business data and backups
 /var/uploads/
+/var/backups/
