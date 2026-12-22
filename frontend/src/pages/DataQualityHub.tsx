@@ -9,13 +9,18 @@ export default function DataQualityHub() {
   const businessId = activeBusiness?.id;
   const [audit, setAudit] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   const runAudit = useCallback(async () => {
     if (!businessId) return;
     setBusy(true);
+    setError("");
     try {
       const res = await runCollaboration(businessId, "Audit data quality and completeness across all modules");
       setAudit(res);
+    } catch {
+      setAudit(null);
+      setError("Unable to run the data-quality audit. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -46,7 +51,9 @@ export default function DataQualityHub() {
         </div>
       )}
 
-      {audit?.data_limitations?.length > 0 ? (
+      {error ? <div className="v2-banner error" role="alert">{error} <button onClick={runAudit}>Retry</button></div> : !audit || busy ? (
+        <div className="v2-empty">Running live data-quality audit across connected business records...</div>
+      ) : audit.data_limitations?.length > 0 ? (
         <div className="v2-card">
           <h3 className="v2-card-title"><ShieldAlert size={15} style={{ verticalAlign: "middle" }} /> Detected Data Limitations &amp; Gaps</h3>
           <div className="v2-list">

@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -7,10 +8,20 @@ from jwt.exceptions import InvalidTokenError
 from sqlalchemy.orm import Session
 
 from app.core.tokens import decode_access_token
-from app.db.models import User
+from app.db.models import AuthSession, User
 from app.db.session import get_db
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def valid_access_session(db: Session, payload: dict, user_id: uuid.UUID) -> bool:
+    try:
+        session_id = uuid.UUID(payload["sid"])
+    except (KeyError, ValueError, TypeError):
+        return False
+    session = db.get(AuthSession, session_id)
+    return bool(session and session.user_id == user_id and session.revoked_at is None
+                and session.expires_at > datetime.now(UTC))
 
 
 def get_current_user(
@@ -42,7 +53,8 @@ def get_current_user(
 
     user = db.get(User, user_id)
 
-    if user is None or not user.is_active:
+    if (user is None or not user.is_active or user.email_verified_at is None
+            or not valid_access_session(db, payload, user_id)):
         raise unauthorized
 
     return user

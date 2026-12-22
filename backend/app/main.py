@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes.alerts_monitoring import router as alerts_monitoring_router
 from app.api.routes.assistant import router as assistant_router
-from app.api.routes.auth import router as auth_router
+from app.api.routes.auth import RECOVERY_RESPONSES, router as auth_router
 from app.api.routes.businesses import router as businesses_router
 from app.api.routes.collaboration_voice import router as collaboration_voice_router
 from app.api.routes.competitor_discovery import router as competitor_discovery_router
@@ -80,19 +80,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 @app.middleware("http")
 async def security_and_observability_middleware(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
     start = time.perf_counter()
+
+    def early_response(status_code, content):
+        return JSONResponse(status_code=status_code, content=content, headers={
+            "X-Request-ID": request_id,
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+        })
 
     # Lightweight per-IP rate limiting for API routes (skips health checks)
     path = request.url.path
@@ -107,20 +106,25 @@ async def security_and_observability_middleware(request: Request, call_next):
                 _rate_buckets.pop(ip, None)
         _rate_buckets[client_ip] = [t for t in window if t > cutoff]
         if len(_rate_buckets[client_ip]) >= settings.API_RATE_LIMIT_PER_MINUTE:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "Rate limit exceeded. Please retry shortly.", "request_id": request_id},
-            )
+            if request.method == "POST" and path in RECOVERY_RESPONSES:
+                return early_response(200, RECOVERY_RESPONSES[path])
+            return early_response(429, {"detail": "Rate limit exceeded. Please retry shortly.", "request_id": request_id})
         _rate_buckets[client_ip].append(now_ts)
+        if path in {"/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/resend-verification",
+                    "/api/v1/auth/forgot-password", "/api/v1/auth/verify-email", "/api/v1/auth/reset-password"}:
+            key = f"auth:{client_ip}"
+            attempts = [t for t in _rate_buckets[key] if t > cutoff]
+            if len(attempts) >= 15:
+                if request.method == "POST" and path in RECOVERY_RESPONSES:
+                    return early_response(200, RECOVERY_RESPONSES[path])
+                return early_response(429, {"detail": "Too many authentication requests. Please retry shortly."})
+            _rate_buckets[key] = [*attempts, now_ts]
 
     try:
         response = await call_next(request)
     except Exception:
         logger.exception("Unhandled error request_id=%s method=%s path=%s", request_id, request.method, path)
-        return JSONResponse(
-            status_code=500,
-            content={"detail": "An internal error occurred.", "request_id": request_id},
-        )
+        return early_response(500, {"detail": "An internal error occurred.", "request_id": request_id})
 
     duration_ms = round((time.perf_counter() - start) * 1000, 1)
     response.headers["X-Request-ID"] = request_id
@@ -129,6 +133,16 @@ async def security_and_observability_middleware(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Response-Time-Ms"] = str(duration_ms)
     return response
+
+
+# Wrap the rate limiter so early responses also receive CORS headers.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # Existing routes (100% preserved)

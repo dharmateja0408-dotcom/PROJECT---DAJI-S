@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.services.inventory_safety import inventory_safety_status
 from app.db.models import (
     Business,
     BusinessMembership,
@@ -133,18 +134,6 @@ def get_branch_comparison(db: Session, *, business_id: uuid.UUID, lookback_days:
     total_tx_rev = Decimal("0")
 
     for st in stores:
-        inv_rows = db.execute(
-            select(
-                func.count(func.distinct(StoreInventorySnapshot.sku)).label("skus"),
-                func.coalesce(func.sum(StoreInventorySnapshot.quantity_on_hand), 0).label("units"),
-                func.coalesce(func.sum(StoreInventorySnapshot.reserved_quantity), 0).label("reserved"),
-                func.coalesce(func.sum(StoreInventorySnapshot.wastage_quantity), 0).label("wastage"),
-            ).where(
-                StoreInventorySnapshot.business_id == business_id,
-                StoreInventorySnapshot.store_id == st.id,
-            )
-        ).one()
-
         tx_rows = db.execute(
             select(
                 func.count(CustomerTransaction.id).label("tx_count"),
@@ -157,9 +146,7 @@ def get_branch_comparison(db: Session, *, business_id: uuid.UUID, lookback_days:
             )
         ).one()
 
-        units = Decimal(inv_rows.units or 0)
         rev = Decimal(tx_rows.rev or 0)
-        total_units += units
         total_tx_rev += rev
 
         branches.append({
@@ -170,10 +157,10 @@ def get_branch_comparison(db: Session, *, business_id: uuid.UUID, lookback_days:
             "city": st.city,
             "is_primary": st.is_primary,
             "is_active": st.is_active,
-            "tracked_skus": int(inv_rows.skus or 0),
-            "inventory_units": str(units),
-            "reserved_units": str(Decimal(inv_rows.reserved or 0)),
-            "wastage_units": str(Decimal(inv_rows.wastage or 0)),
+            "tracked_skus": None,
+            "inventory_units": None,
+            "reserved_units": None,
+            "wastage_units": None,
             "attributed_transactions": int(tx_rows.tx_count or 0),
             "attributed_revenue": str(rev),
         })
@@ -193,7 +180,8 @@ def get_branch_comparison(db: Session, *, business_id: uuid.UUID, lookback_days:
         "lookback_days": lookback_days,
         "store_count": len(stores),
         "active_member_count": members_count,
-        "consolidated_inventory_units": str(total_units),
+        "consolidated_inventory_units": None,
+        "inventory_safety": inventory_safety_status(),
         "consolidated_attributed_revenue": str(total_tx_rev),
         "branches": branches,
     }

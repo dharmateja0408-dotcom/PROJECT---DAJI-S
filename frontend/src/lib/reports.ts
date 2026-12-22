@@ -77,12 +77,13 @@ export interface BusinessIntelligenceReport {
       top_products: ReportTopProduct[];
     };
     inventory: {
+      inventory_safety?: { status: string; reason: string };
       product_count: number;
       products_without_snapshot: number;
-      total_units: string;
-      low_stock_count: number;
-      out_of_stock_count: number;
-      total_inventory_value: string;
+      total_units: string | null;
+      low_stock_count: number | null;
+      out_of_stock_count: number | null;
+      total_inventory_value: string | null;
       products: ReportInventoryProduct[];
       products_truncated: boolean;
     };

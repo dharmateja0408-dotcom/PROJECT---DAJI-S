@@ -47,8 +47,6 @@ def ask_advisor_v2(
                 if p.sku.lower() in q.lower() or p.product_name.lower() in q.lower():
                     target_product = p
                     break
-            if target_product is None and products:
-                target_product = products[0]
         if target_product is not None and Decimal(target_product.selling_price) > 0:
             proposed = Decimal(target_product.selling_price) * Decimal(str(1.0 + pct / 100.0))
             scenario_result = simulate_pricing_scenario(

@@ -1,3 +1,4 @@
+from conftest import register_verified
 """Comprehensive end-to-end PostgreSQL + FastAPI verification for DAJIS 2.0."""
 
 from datetime import date, datetime, timedelta, timezone
@@ -8,6 +9,9 @@ import json
 import uuid
 
 from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import delete
+from app.core.config import settings
 
 from app.db.models import (
     Business,
@@ -16,6 +20,7 @@ from app.db.models import (
     InventorySnapshot,
     Product,
     SalesLineItem,
+    SalesCoverageDeclaration,
     Store,
     User,
 )
@@ -27,7 +32,7 @@ client = TestClient(app)
 
 
 def _register_and_login(email: str, password: str = "StrongPass!2026", full_name: str = "Test User") -> dict:
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": password, "full_name": full_name})
+    r = register_verified(client,"/api/v1/auth/register", json={"email": email, "password": password, "full_name": full_name})
     assert r.status_code in (200, 201), r.text
     login = client.post("/api/v1/auth/login", json={"email": email, "password": password})
     assert login.status_code == 200, login.text
@@ -47,6 +52,10 @@ def _seed_supermarket_data(business_id: uuid.UUID) -> list[str]:
         ("SUGAR-1KG", "White Sugar 1kg", "Staples", Decimal("48.00"), Decimal("40.00"), Decimal("20.000"), Decimal("0.000"), 4),
     ]
     with SessionLocal() as db:
+        db.add(SalesCoverageDeclaration(
+            business_id=business_id, start_date=today - timedelta(days=120),
+            end_date=today, business_timezone="Asia/Kolkata",
+        ))
         batch = ImportBatch(
             business_id=business_id,
             dataset_type="products",
@@ -59,6 +68,7 @@ def _seed_supermarket_data(business_id: uuid.UUID) -> list[str]:
             valid_rows=4,
             invalid_rows=0,
             imported_at=now,
+            source_file_deleted_at=now,
         )
         db.add(batch)
         db.flush()
@@ -90,6 +100,7 @@ def _seed_supermarket_data(business_id: uuid.UUID) -> list[str]:
             valid_rows=4,
             invalid_rows=0,
             imported_at=now,
+            source_file_deleted_at=now,
         )
         db.add(inv_batch)
         db.flush()
@@ -118,6 +129,7 @@ def _seed_supermarket_data(business_id: uuid.UUID) -> list[str]:
             valid_rows=105,
             invalid_rows=0,
             imported_at=now,
+            source_file_deleted_at=now,
         )
         db.add(sales_batch)
         db.flush()
@@ -148,10 +160,26 @@ def _seed_supermarket_data(business_id: uuid.UUID) -> list[str]:
     return skus
 
 
-def test_full_dajis_v2_end_to_end_lifecycle():
+@pytest.fixture
+def e2e_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "BACKUP_STORAGE_DIR", tmp_path)
+    users, businesses = [], []
+    yield users, businesses
+    with SessionLocal() as db:
+        if businesses:
+            db.execute(delete(Business).where(Business.id.in_(businesses)))
+        if users:
+            db.execute(delete(User).where(User.id.in_(users)))
+        db.commit()
+
+
+def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup):
+    users, businesses = e2e_cleanup
     suffix = uuid.uuid4().hex[:8]
     owner = _register_and_login(f"owner-{suffix}@example.com", full_name="Owner User")
+    users.append(uuid.UUID(owner["user_id"]))
     outsider = _register_and_login(f"outsider-{suffix}@example.com", full_name="Outsider User")
+    users.append(uuid.UUID(outsider["user_id"]))
     hdr = owner["headers"]
 
     # Create business
@@ -162,6 +190,7 @@ def test_full_dajis_v2_end_to_end_lifecycle():
     )
     assert biz_resp.status_code == 201, biz_resp.text
     biz_id = biz_resp.json()["id"]
+    businesses.append(uuid.UUID(biz_id))
     _seed_supermarket_data(uuid.UUID(biz_id))
 
     # Cross-tenant isolation check: outsider must get 404 on DAJIS 2.0 endpoints
@@ -238,7 +267,11 @@ def test_full_dajis_v2_end_to_end_lifecycle():
     assert po.status_code == 201
     inv = client.get(f"/api/v1/businesses/{biz_id}/inventory/intelligence", headers=hdr)
     assert inv.status_code == 200
-    assert inv.json()["summary"]["out_of_stock_count"] >= 1  # SUGAR-1KG is 0
+    assert inv.json()["inventory_safety"]["status"] == "unverified"
+    assert inv.json()["summary"]["out_of_stock_count"] is None
+    assert inv.json()["replenishment_plan"] == []
+    assert any(r["sku"] == "SUGAR-1KG" and Decimal(r["quantity_on_hand"]) == 0
+               for r in inv.json()["observations"])
     assert inv.json()["summary"]["catalogue_sku_count"] == 4
 
     # 3. Advanced Forecasting (org + SKU + weekly)
@@ -307,6 +340,14 @@ def test_full_dajis_v2_end_to_end_lifecycle():
         headers=hdr,
     )
     assert scen.status_code == 201 and scen.json()["requires_owner_approval"] is True
+    duplicate = client.post(
+        f"/api/v1/businesses/{biz_id}/pricing/scenarios",
+        json={"sku": "MILK-1L", "proposed_price": 65.10, "assumed_elasticity": -1.2, "save": True},
+        headers=hdr,
+    )
+    assert duplicate.status_code == 201
+    assert duplicate.json()["reused_existing_draft"] is True
+    assert duplicate.json()["scenario_id"] == scen.json()["scenario_id"]
     dec = client.post(
         f"/api/v1/businesses/{biz_id}/pricing/scenarios/{scen.json()['scenario_id']}/decision",
         json={"decision": "approved"},

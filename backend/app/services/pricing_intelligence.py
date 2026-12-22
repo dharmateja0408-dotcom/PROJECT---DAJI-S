@@ -14,6 +14,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    Business,
     CompetitorProductMatch,
     MarketCompetitor,
     PricingHistory,
@@ -22,6 +23,7 @@ from app.db.models import (
     SalesLineItem,
 )
 from app.services.audit import record_audit_event
+from app.services.reporting_window import completed_day_window
 
 
 ZERO = Decimal("0")
@@ -39,7 +41,8 @@ def get_pricing_intelligence(
     lookback_days: int = 30,
 ) -> dict:
     """Analyze product margins, discounts, competitor price gaps, and pricing opportunities."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+    business = db.get(Business, business_id)
+    cutoff, end = completed_day_window(business.timezone, lookback_days)
     products = db.execute(
         select(Product).where(Product.business_id == business_id).order_by(Product.sku.asc())
     ).scalars().all()
@@ -54,6 +57,7 @@ def get_pricing_intelligence(
         .where(
             SalesLineItem.business_id == business_id,
             SalesLineItem.transaction_date >= cutoff,
+            SalesLineItem.transaction_date < end,
         )
         .group_by(SalesLineItem.sku)
     ).all()
@@ -132,6 +136,9 @@ def get_pricing_intelligence(
             if (avg_comp_price and avg_comp_price > 0)
             else None
         )
+        is_above_market = price_gap_pct is not None and price_gap_pct > 10.0
+        if is_above_market:
+            overpriced_count += 1
 
         signal = "balanced"
         if gross_margin_pct is not None and gross_margin_pct < target_margin_pct:
@@ -157,7 +164,6 @@ def get_pricing_intelligence(
                 "requires_owner_approval": True,
             })
         elif price_gap_pct is not None and price_gap_pct > 10.0:
-            overpriced_count += 1
             signal = "above_market"
             opportunities.append({
                 "sku": prod.sku,
@@ -185,6 +191,7 @@ def get_pricing_intelligence(
             "discount_rate_pct": discount_pct_of_rev,
             "competitor_avg_price": avg_comp_price,
             "competitor_price_gap_pct": price_gap_pct,
+            "is_above_market": is_above_market,
             "competitor_match_count": len(c_list),
             "price_history_observations": int(hist_counts.get(prod.sku, 0)),
             "elasticity_measurable": int(hist_counts.get(prod.sku, 0)) >= 5,
@@ -238,7 +245,7 @@ def simulate_pricing_scenario(
 ) -> dict:
     """Explicit what-if pricing scenario (e.g. +5% price change) with full methodology transparency."""
     product = db.execute(
-        select(Product).where(Product.business_id == business_id, Product.sku == sku)
+        select(Product).where(Product.business_id == business_id, Product.sku == sku).with_for_update()
     ).scalar_one_or_none()
     if product is None:
         raise ValueError(f"Product SKU '{sku}' not found.")
@@ -248,12 +255,14 @@ def simulate_pricing_scenario(
         raise ValueError("Current selling price must be positive to compute percentage change.")
     cost_price = Decimal(product.cost_price) if product.cost_price is not None else None
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    business = db.get(Business, business_id)
+    cutoff, end = completed_day_window(business.timezone, 30)
     units_30d = db.execute(
         select(func.coalesce(func.sum(SalesLineItem.quantity), 0)).where(
             SalesLineItem.business_id == business_id,
             SalesLineItem.sku == sku,
             SalesLineItem.transaction_date >= cutoff,
+            SalesLineItem.transaction_date < end,
         )
     ).scalar_one()
     baseline_daily_units = float(units_30d or 0) / 30.0
@@ -296,32 +305,47 @@ def simulate_pricing_scenario(
     }
 
     scenario_id = None
+    reused = False
     if save:
-        scen = PricingScenario(
-            business_id=business_id,
-            sku=sku,
-            name=name or f"{sku}: ₹{_q2(current_price)} → ₹{_q2(proposed_price)} ({price_delta_pct:+.1f}%)",
-            current_price=_q2(current_price),
-            proposed_price=_q2(proposed_price),
-            cost_price=_q2(cost_price) if cost_price is not None else None,
-            assumed_elasticity=Decimal(str(assumed_elasticity)),
-            elasticity_source=elasticity_source,
-            baseline_daily_units=Decimal(str(round(baseline_daily_units, 3))),
-            estimated_demand_delta_pct=Decimal(str(round(demand_delta_pct, 2))),
-            estimated_revenue_delta=_q2(rev_delta),
-            estimated_profit_delta=_q2(profit_delta) if profit_delta is not None else None,
-            assumptions_json=assumptions,
-            requires_owner_approval=True,
-            status="draft",
-            created_by_user_id=user_id,
-        )
-        db.add(scen)
-        db.commit()
-        db.refresh(scen)
-        scenario_id = str(scen.id)
+        drafts = db.scalars(select(PricingScenario).where(
+            PricingScenario.business_id == business_id, PricingScenario.sku == sku,
+            PricingScenario.status == "draft",
+            PricingScenario.proposed_price == _q2(proposed_price),
+            PricingScenario.assumed_elasticity == Decimal(str(assumed_elasticity)),
+        )).all()
+        existing = next((draft for draft in drafts
+                         if (draft.assumptions_json or {}).get("horizon_days") == horizon_days
+                         and (not name or draft.name == name)), None)
+        if existing:
+            scenario_id = str(existing.id)
+            reused = True
+        else:
+            scen = PricingScenario(
+                business_id=business_id,
+                sku=sku,
+                name=name or f"{sku}: ₹{_q2(current_price)} → ₹{_q2(proposed_price)} ({price_delta_pct:+.1f}%)",
+                current_price=_q2(current_price),
+                proposed_price=_q2(proposed_price),
+                cost_price=_q2(cost_price) if cost_price is not None else None,
+                assumed_elasticity=Decimal(str(assumed_elasticity)),
+                elasticity_source=elasticity_source,
+                baseline_daily_units=Decimal(str(round(baseline_daily_units, 3))),
+                estimated_demand_delta_pct=Decimal(str(round(demand_delta_pct, 2))),
+                estimated_revenue_delta=_q2(rev_delta),
+                estimated_profit_delta=_q2(profit_delta) if profit_delta is not None else None,
+                assumptions_json=assumptions,
+                requires_owner_approval=True,
+                status="draft",
+                created_by_user_id=user_id,
+            )
+            db.add(scen)
+            db.commit()
+            db.refresh(scen)
+            scenario_id = str(scen.id)
 
     return {
         "scenario_id": scenario_id,
+        "reused_existing_draft": reused,
         "sku": sku,
         "product_name": product.product_name,
         "current_price": str(_q2(current_price)),

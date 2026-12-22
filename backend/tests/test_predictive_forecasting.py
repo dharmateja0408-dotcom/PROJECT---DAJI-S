@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 from datetime import datetime, time, timedelta
 from decimal import Decimal
@@ -20,10 +21,24 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.main import app
+from app.services.advanced_forecasting import run_model_selection_forecast
 
 
 client = TestClient(app)
 ZONE = ZoneInfo("Asia/Kolkata")
+
+
+def test_rolled_forecast_discloses_uncalibrated_period_bands():
+    from datetime import date
+
+    start = date(2026, 1, 1)
+    dates = [start + timedelta(days=i) for i in range(60)]
+    result = run_model_selection_forecast(
+        [float(100 + i % 7) for i in range(60)], dates, horizon_days=14, granularity="weekly",
+    )
+    assert result["status"] == "ok"
+    assert any("not calibrated prediction intervals for the period total" in note for note in result["limitations"])
+    assert len(result["forecast"]) == 2
 
 
 @pytest.fixture
@@ -35,7 +50,7 @@ def forecast_context():
         email = f"forecast-{uuid.uuid4().hex}@example.com"
         password = "SecurePassword123!"
 
-        registration = client.post(
+        registration = register_verified(client,
             "/api/v1/auth/register",
             json={
                 "email": email,

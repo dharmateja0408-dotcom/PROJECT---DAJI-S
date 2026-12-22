@@ -1,182 +1,208 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, Send, Volume2, VolumeX } from "lucide-react";
+import { Mic, MicOff, Send, Square, Volume2 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { getVoiceSessions, sendVoiceQuery } from "../lib/dajisV2";
+import { createAssistantConversation, listAssistantMessages, streamAssistantMessage } from "../lib/assistant";
+import { BrowserVoiceSession, type VoiceView } from "../lib/browserVoiceSession";
+import { getVoiceSessions } from "../lib/dajisV2";
 import "./DajisV2.css";
 
 const LANGS = [
-  { code: "en" as const, locale: "en-IN", label: "English" },
-  { code: "te" as const, locale: "te-IN", label: "Telugu (తెలుగు)" },
-  { code: "hi" as const, locale: "hi-IN", label: "Hindi (हिन्दी)" },
-  { code: "auto" as const, locale: "en-IN", label: "Auto Detect" },
+  { locale: "auto", label: "Browser language" },
+  { locale: "en-IN", label: "English" },
+  { locale: "te-IN", label: "Telugu (తెలుగు)" },
+  { locale: "hi-IN", label: "Hindi (हिन्दी)" },
 ];
+const initial: VoiceView = {
+  phase: "idle", transcript: "", response: "", notice: "", microphone: false, speaker: false,
+};
 
 export default function VoiceCompanion() {
   const { activeBusiness } = useAuth();
-  const businessId = activeBusiness?.id;
+  return <VoiceWorkspace key={activeBusiness?.id ?? "none"} businessId={activeBusiness?.id} />;
+}
 
-  const [language, setLanguage] = useState<"en" | "te" | "hi" | "auto">("en");
-  const [listening, setListening] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
-  const [transcript, setTranscript] = useState("");
-  const [reply, setReply] = useState<any>(null);
-  const [history, setHistory] = useState<any[]>([]);
-  const [statusMsg, setStatusMsg] = useState("Press the microphone to speak or type your question below.");
-  const recognitionRef = useRef<any>(null);
+function VoiceWorkspace({ businessId }: { businessId?: string }) {
+  const [language, setLanguage] = useState("auto");
+  const [view, setView] = useState<VoiceView>(initial);
+  const [text, setText] = useState("");
+  const [turns, setTurns] = useState<{ question: string; answer: string }[]>([]);
+  const [legacy, setLegacy] = useState<any[]>([]);
+  const [notice, setNotice] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [textBusy, setTextBusy] = useState(false);
+  const session = useRef<BrowserVoiceSession | null>(null);
+  const conversation = useRef<string | null>(null);
+  const textAbort = useRef<AbortController | null>(null);
+  const lifecycle = useRef(0);
+  const speechLocale = useRef("en-IN");
 
-  const loadHistory = useCallback(async () => {
-    if (!businessId) return;
-    try {
-      const list = await getVoiceSessions(businessId);
-      setHistory(list);
-    } catch {
-      /* ignore empty history */
+  async function* answer(question: string, signal: AbortSignal) {
+    if (!businessId || !conversation.current) throw new Error("Start a conversation first.");
+    for await (const event of streamAssistantMessage(businessId, conversation.current, question, signal, speechLocale.current)) {
+      if (event.type === "complete" && event.text && !signal.aborted) {
+        const completed = event.text;
+        setTurns(previous => [...previous, { question, answer: completed }]);
+      }
+      yield event;
     }
-  }, [businessId]);
+  }
+
+  const stopVoice = useCallback(() => {
+    ++lifecycle.current;
+    textAbort.current?.abort();
+    session.current?.stop();
+    session.current = null;
+  }, []);
 
   useEffect(() => {
-    loadHistory();
-    return () => {
-      window.speechSynthesis?.cancel();
-      recognitionRef.current?.stop?.();
-    };
-  }, [loadHistory]);
+    const life = ++lifecycle.current;
+    conversation.current = null;
+    if (businessId) {
+      session.current = new BrowserVoiceSession(setView, answer);
+      void getVoiceSessions(businessId).then(list => {
+        if (lifecycle.current === life) setLegacy(list);
+      }).catch(() => {});
+    }
+    return stopVoice;
+    // Each business owns a separate session and conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId, stopVoice]);
 
-  function speakText(text: string, locale: string) {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = locale;
-    utter.onstart = () => setSpeaking(true);
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utter);
+  async function ensureConversation() {
+    if (!businessId) throw new Error("Select a business first.");
+    if (!conversation.current) {
+      const created = await createAssistantConversation(businessId);
+      conversation.current = created.id;
+    }
   }
 
-  async function submitTranscript(text: string) {
-    if (!businessId || !text.trim()) return;
-    setStatusMsg("Analyzing business data with DAJIS Advisor 2.0...");
+  async function start() {
+    const life = lifecycle.current;
+    setStarting(true);
+    setNotice("");
     try {
-      const res = await sendVoiceQuery(businessId, {
-        transcript_text: text,
-        language_code: language,
-      });
-      setReply(res);
-      setStatusMsg(`Answered in ${res.detected_language.toUpperCase()} (${res.confidence_label} confidence).`);
-      speakText(res.response_text, res.speech_locale);
-      await loadHistory();
-    } catch (err: any) {
-      setStatusMsg(err?.response?.data?.detail || "Could not process voice query.");
+      await ensureConversation();
+      if (life !== lifecycle.current) return;
+      const browser = navigator.language;
+      const locale = language === "auto"
+        ? (/^te\b/i.test(browser) ? "te-IN" : /^hi\b/i.test(browser) ? "hi-IN" : browser || "en-IN")
+        : language;
+      speechLocale.current = ["te-IN", "hi-IN"].includes(locale) ? locale : "en-IN";
+      await session.current?.start(speechLocale.current);
+    } catch (error) {
+      if (life === lifecycle.current) setNotice(error instanceof Error ? error.message : "Could not connect.");
+    } finally {
+      if (life === lifecycle.current) setStarting(false);
     }
   }
 
-  function toggleListen() {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setStatusMsg("Browser speech recognition is unavailable here. Use the text fallback box below.");
-      return;
-    }
-    const rec = new SpeechRec();
-    rec.lang = LANGS.find((l) => l.code === language)?.locale || "en-IN";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onstart = () => {
-      setListening(true);
-      setStatusMsg("Listening... speak your retail business question.");
-    };
-    rec.onresult = (event: any) => {
-      const spoken = event.results?.[0]?.[0]?.transcript || "";
-      setTranscript(spoken);
-      setListening(false);
-      if (spoken) submitTranscript(spoken);
-    };
-    rec.onerror = (event: any) => {
-      setListening(false);
-      setStatusMsg(`Microphone / STT notice: ${event.error}. Use text fallback anytime.`);
-    };
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    rec.start();
+  function end() {
+    ++lifecycle.current;
+    session.current?.stop();
+    textAbort.current?.abort();
+    conversation.current = null;
+    setStarting(false);
+    setTextBusy(false);
+    setNotice("Conversation ended. Microphone capture stopped.");
   }
+
+  async function submitText() {
+    const question = text.trim();
+    if (!question || textBusy || starting) return;
+    session.current?.stop();
+    const controller = new AbortController();
+    textAbort.current = controller;
+    setTextBusy(true);
+    setNotice("");
+    const life = lifecycle.current;
+    try {
+      await ensureConversation();
+      if (controller.signal.aborted || life !== lifecycle.current) return;
+      speechLocale.current = language === "auto" ? "en-IN" : language;
+      setText("");
+      setView({ ...initial, phase: "processing", transcript: question });
+      let complete = false;
+      for await (const event of answer(question, controller.signal)) {
+        if (event.type === "error") throw new Error(event.message || "Response failed.");
+        if (event.type === "delta") setView(v => ({ ...v, response: v.response + (event.text || "") }));
+        if (event.type === "complete") complete = true;
+      }
+      if (!complete) throw new Error("Response ended early.");
+      setView(initial);
+    } catch (error) {
+      if (!controller.signal.aborted && life === lifecycle.current) {
+        setView(initial);
+        setNotice(error instanceof Error ? error.message : "Text response failed.");
+      }
+    } finally {
+      if (life === lifecycle.current) setTextBusy(false);
+    }
+  }
+
+  const active = !["idle", "error"].includes(view.phase);
+  useEffect(() => {
+    if (!active || !businessId) return;
+    const timer = window.setInterval(() => {
+      const id = conversation.current;
+      if (!id) return;
+      void listAssistantMessages(businessId, id).catch(() => {
+        if (conversation.current !== id) return;
+        session.current?.stop();
+        setNotice("Voice authorization or connectivity was lost. Retry to reconnect.");
+      });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [active, businessId]);
 
   return (
     <div className="v2-page">
       <div className="v2-header">
         <div>
-          <div className="v2-eyebrow">UPGRADE 8 · MULTILINGUAL VOICE</div>
-          <h1>Push-to-Talk AI Voice Companion</h1>
-          <p>
-            Zero-cost browser speech recognition and synthesis supporting English, Telugu (తెలుగు), and Hindi (हिन्दी),
-            with full text fallback and persisted voice history. Answers are strictly backed by verified analytics.
-          </p>
+          <div className="v2-eyebrow">DAJIS ASSISTANT</div>
+          <h1>Conversational Voice Companion</h1>
+          <p>Start once and speak naturally. Browser speech recognition may use your browser vendor’s online service. Text mode remains available.</p>
         </div>
+        <select className="v2-select" aria-label="Speech language" value={language}
+          disabled={active || starting} onChange={e => setLanguage(e.target.value)}>
+          {LANGS.map(l => <option key={l.locale} value={l.locale}>{l.label}</option>)}
+        </select>
+      </div>
+      <section className="v2-card">
+        <div className="v2-row-between">
+          <strong role="status" aria-live="polite">{starting ? "Connecting" : view.phase[0].toUpperCase() + view.phase.slice(1)}</strong>
+          <span>Microphone {view.microphone ? "on" : "off"} · Speaker {view.speaker ? "on" : "off"}</span>
+        </div>
+        {(notice || view.notice) && <p role="status">{notice || view.notice}</p>}
         <div className="v2-actions">
-          <select className="v2-select" value={language} onChange={(e) => setLanguage(e.target.value as any)}>
-            {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-          </select>
-          {speaking && (
-            <button className="v2-btn v2-btn-danger" onClick={() => { window.speechSynthesis.cancel(); setSpeaking(false); }}>
-              <VolumeX size={14} /> Stop Speech
+          {!active && <button className="v2-btn v2-btn-primary" disabled={!businessId || starting || textBusy} onClick={start}><Mic size={16} /> {view.phase === "error" ? "Retry voice" : "Start conversation"}</button>}
+          {active && <>
+            <button className="v2-btn" onClick={() => session.current?.mute(view.phase !== "muted")}>
+              {view.phase === "muted" ? <Mic size={16} /> : <MicOff size={16} />} {view.phase === "muted" ? "Unmute" : "Mute"}
             </button>
-          )}
+            <button className="v2-btn" disabled={!["speaking", "processing"].includes(view.phase)}
+              onClick={() => session.current?.interrupt()}><Volume2 size={16} /> Interrupt</button>
+            <button className="v2-btn v2-btn-danger" onClick={end}><Square size={16} /> End conversation</button>
+          </>}
         </div>
-      </div>
-
-      <div className="v2-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 18, padding: 32 }}>
-        <button className={`v2-voice-orb ${listening ? "listening" : ""}`} onClick={toggleListen} aria-label="Push to talk">
-          {listening ? <MicOff size={38} /> : <Mic size={38} />}
-        </button>
-        <div style={{ fontSize: 13, color: "#cbd5e1", textAlign: "center" }}>{statusMsg}</div>
-        <form
-          onSubmit={(e) => { e.preventDefault(); submitTranscript(transcript); }}
-          style={{ display: "flex", gap: 10, width: "100%", maxWidth: 680 }}
-        >
-          <input
-            className="v2-input"
-            style={{ flex: 1 }}
-            value={transcript}
-            onChange={(e) => setTranscript(e.target.value)}
-            placeholder="Text fallback — e.g. 'How are my sales?' or 'నా అమ్మకాలు ఎలా ఉన్నాయి?' or 'मेरी बिक्री कैसी है?'"
-          />
-          <button className="v2-btn v2-btn-primary" type="submit"><Send size={14} /> Ask</button>
+        <p><strong>Live transcription</strong></p>
+        <p aria-live="polite">{view.transcript || "Waiting for speech or text."}</p>
+        <p><strong>Assistant response</strong></p>
+        <p>{view.response || "No response yet."}</p>
+      </section>
+      <section className="v2-card">
+        <h2>Text conversation</h2>
+        <form onSubmit={e => { e.preventDefault(); void submitText(); }} className="v2-actions">
+          <input className="v2-input" style={{ flex: 1 }} value={text} maxLength={4000}
+            onChange={e => setText(e.target.value)} placeholder="Type your question" aria-label="Text question" />
+          <button className="v2-btn v2-btn-primary" disabled={textBusy || starting || !businessId}><Send size={16} /> Ask</button>
         </form>
-      </div>
-
-      {reply && (
-        <div className="v2-card">
-          <div className="v2-row-between">
-            <h3 className="v2-card-title">Spoken Response ({reply.detected_language.toUpperCase()})</h3>
-            <button className="v2-btn" onClick={() => speakText(reply.response_text, reply.speech_locale)}>
-              <Volume2 size={14} /> Replay Audio
-            </button>
-          </div>
-          <p style={{ fontSize: 13, lineHeight: 1.6, color: "#e5eaf3" }}>{reply.response_text}</p>
-        </div>
-      )}
-
-      <div className="v2-card">
-        <h3 className="v2-card-title">Voice Session History ({history.length})</h3>
-        {history.length === 0 ? (
-          <div className="v2-empty">No voice interactions recorded yet.</div>
-        ) : (
-          <div className="v2-list">
-            {history.map((h) => (
-              <div key={h.id} className="v2-list-item">
-                <div className="v2-row-between">
-                  <strong style={{ fontSize: 12.5 }}>{h.transcript_text}</strong>
-                  <span className="v2-badge info">{h.detected_language} · {h.stt_provider}</span>
-                </div>
-                <p style={{ fontSize: 11.5, color: "#9aa4b6", margin: "6px 0 0" }}>{h.response_text}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      </section>
+      <section className="v2-card">
+        <h2>Conversation history</h2>
+        {turns.map((t, i) => <div className="v2-list-item" key={i}><strong>{t.question}</strong><p>{t.answer}</p></div>)}
+        {legacy.map(h => <div className="v2-list-item" key={h.id}><strong>{h.transcript_text}</strong><p>{h.response_text}</p></div>)}
+        {!turns.length && !legacy.length && <p>No voice interactions recorded yet.</p>}
+      </section>
     </div>
   );
 }

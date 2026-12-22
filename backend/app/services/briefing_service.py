@@ -9,6 +9,7 @@ since the previous briefing.
 
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from sqlalchemy import desc, func, select
@@ -24,7 +25,9 @@ from app.db.models import (
     SalesLineItem,
 )
 from app.services.advanced_forecasting import get_advanced_forecast_report
+from app.services.reporting_window import completed_day_window
 from app.services.customer_intelligence_v2 import get_customer_intelligence_v2
+from app.services.inventory_safety import INVENTORY_ALERT_CATEGORIES
 from app.services.inventory_intelligence_v2 import get_advanced_inventory_intelligence
 from app.services.pricing_intelligence import get_pricing_intelligence
 
@@ -41,9 +44,10 @@ def generate_owner_briefing(
         raise LookupError("Business not found.")
 
     now = datetime.now(timezone.utc)
-    today = now.date()
+    today = now.astimezone(ZoneInfo(business.timezone)).date()
     yesterday = today - timedelta(days=1)
-    start_7d = now - timedelta(days=7)
+    start_7d, period_end = completed_day_window(business.timezone, 7, now)
+    start_30d, _ = completed_day_window(business.timezone, 30, now)
 
     # Previous briefing for "since last visit" delta
     prev_briefing = db.execute(
@@ -54,8 +58,7 @@ def generate_owner_briefing(
     ).scalar_one_or_none()
 
     # Sales metrics (yesterday + trailing 7 days)
-    y_start = datetime.combine(yesterday, datetime.min.time(), tzinfo=timezone.utc)
-    y_end = y_start + timedelta(days=1)
+    y_start, y_end = completed_day_window(business.timezone, 1, now)
     y_sales = db.execute(
         select(
             func.coalesce(func.sum(SalesLineItem.net_amount), 0).label("rev"),
@@ -76,6 +79,7 @@ def generate_owner_briefing(
         ).where(
             SalesLineItem.business_id == business_id,
             SalesLineItem.transaction_date >= start_7d,
+            SalesLineItem.transaction_date < period_end,
         )
     ).one()
 
@@ -90,7 +94,8 @@ def generate_owner_briefing(
         .join(Product, (Product.business_id == SalesLineItem.business_id) & (Product.sku == SalesLineItem.sku))
         .where(
             SalesLineItem.business_id == business_id,
-            SalesLineItem.transaction_date >= (now - timedelta(days=30)),
+            SalesLineItem.transaction_date >= start_30d,
+            SalesLineItem.transaction_date < period_end,
         )
         .group_by(SalesLineItem.sku, Product.product_name)
         .order_by(desc(func.sum(SalesLineItem.net_amount)))
@@ -103,13 +108,15 @@ def generate_owner_briefing(
     customer = get_customer_intelligence_v2(db, business_id=business_id)
     forecast = get_advanced_forecast_report(db, business_id=business_id, business_timezone=business.timezone, horizon_days=7)
 
-    open_alerts = db.execute(
-        select(BusinessAlert)
-        .where(BusinessAlert.business_id == business_id, BusinessAlert.status == "open")
-        .order_by(desc(BusinessAlert.last_seen_at))
-        .limit(10)
-    ).scalars().all()
-
+    total_open_alert_count = int(
+        db.execute(
+            select(func.count(BusinessAlert.id)).where(
+                BusinessAlert.business_id == business_id,
+                BusinessAlert.status == "open",
+                BusinessAlert.category.not_in(INVENTORY_ALERT_CATEGORIES),
+            )
+        ).scalar_one() or 0
+    )
     pending_pricing = int(
         db.execute(
             select(func.count(PricingScenario.id)).where(
@@ -131,13 +138,13 @@ def generate_owner_briefing(
     w_rev = float(w_sales.rev or 0)
     headline = (
         f"Yesterday: ₹{y_rev:,.2f} ({int(y_sales.tx or 0)} orders) · "
-        f"{inv['summary']['out_of_stock_count'] + inv['summary']['stockout_risk_count']} inventory risk(s) · "
-        f"{len(open_alerts)} open alert(s)"
+        "Inventory unverified · "
+        f"{total_open_alert_count} open alert(s)"
     )
 
     highlights = [
         f"Last 7 days revenue: ₹{w_rev:,.2f} across {int(w_sales.tx or 0)} transactions.",
-        f"Inventory valuation (cost-covered SKUs): ₹{float(inv['summary']['total_inventory_value']):,.2f}.",
+        inv["inventory_safety"]["reason"],
     ]
     if pricing["summary"]["blended_gross_margin_pct"] is not None:
         highlights.append(f"Blended gross margin (cost-covered sales): {pricing['summary']['blended_gross_margin_pct']}%.")
@@ -147,11 +154,11 @@ def generate_owner_briefing(
         )
 
     risks = []
-    if inv["summary"]["out_of_stock_count"] > 0:
+    if inv["inventory_safety"]["status"] == "verified" and inv["summary"]["out_of_stock_count"] > 0:
         risks.append({"area": "inventory", "severity": "critical", "text": f"{inv['summary']['out_of_stock_count']} SKU(s) out of stock."})
-    if inv["summary"]["stockout_risk_count"] > 0:
+    if inv["inventory_safety"]["status"] == "verified" and inv["summary"]["stockout_risk_count"] > 0:
         risks.append({"area": "inventory", "severity": "high", "text": f"{inv['summary']['stockout_risk_count']} SKU(s) at stockout risk within lead time."})
-    if inv["summary"]["expired_count"] > 0 or inv["summary"]["near_expiry_count"] > 0:
+    if inv["inventory_safety"]["status"] == "verified" and (inv["summary"]["expired_count"] > 0 or inv["summary"]["near_expiry_count"] > 0):
         risks.append({"area": "expiry", "severity": "high", "text": f"{inv['summary']['expired_count']} expired, {inv['summary']['near_expiry_count']} near-expiry batch(es)."})
     if customer["summary"]["at_risk_or_inactive_count"] > 0:
         risks.append({"area": "customers", "severity": "medium", "text": f"{customer['summary']['at_risk_or_inactive_count']} customer(s) at risk or inactive."})
@@ -172,10 +179,10 @@ def generate_owner_briefing(
             "priority": "high",
             "action": f"Review replenishment plan for {len(inv['replenishment_plan'])} SKU(s) (est. ₹{float(inv['summary']['recommended_replenishment_cost']):,.2f}).",
         })
-    if open_alerts:
+    if total_open_alert_count:
         recommended_actions.append({
             "priority": "high",
-            "action": f"Triage {len(open_alerts)} open smart alert(s) in Notifications & Alerts.",
+            "action": f"Triage {total_open_alert_count} open smart alert(s) in Notifications & Alerts.",
         })
     if pending_competitors:
         recommended_actions.append({
@@ -191,9 +198,12 @@ def generate_owner_briefing(
 
     since_last = {
         "previous_briefing_at": prev_briefing.generated_at.isoformat() if prev_briefing else None,
-        "new_alerts_since": sum(
-            1 for a in open_alerts if prev_briefing is None or a.detected_at > prev_briefing.generated_at
-        ),
+        "new_alerts_since": db.scalar(select(func.count(BusinessAlert.id)).where(
+            BusinessAlert.business_id == business_id,
+            BusinessAlert.category.not_in(INVENTORY_ALERT_CATEGORIES),
+            BusinessAlert.detected_at > prev_briefing.generated_at,
+            BusinessAlert.detected_at <= now,
+        )) or 0 if prev_briefing else None,
         "revenue_7d_delta": (
             round(w_rev - float(prev_briefing.summary_json.get("revenue_7d", w_rev)), 2)
             if prev_briefing and prev_briefing.summary_json
@@ -209,6 +219,12 @@ def generate_owner_briefing(
         period_end=yesterday,
         headline=headline[:260],
         summary_json={
+            "reporting_windows": {
+                "timezone": business.timezone,
+                "yesterday": {"start": y_start.isoformat(), "end_exclusive": y_end.isoformat()},
+                "revenue_7d": {"start": start_7d.isoformat(), "end_exclusive": period_end.isoformat()},
+                "products_30d": {"start": start_30d.isoformat(), "end_exclusive": period_end.isoformat()},
+            },
             "yesterday_revenue": str(round(y_rev, 2)),
             "yesterday_transactions": int(y_sales.tx or 0),
             "yesterday_units": str(y_sales.units or 0),
@@ -216,7 +232,7 @@ def generate_owner_briefing(
             "transactions_7d": int(w_sales.tx or 0),
             "gross_margin_pct": pricing["summary"]["blended_gross_margin_pct"],
             "inventory_value": inv["summary"]["total_inventory_value"],
-            "open_alert_count": len(open_alerts),
+            "open_alert_count": total_open_alert_count,
             "top_products": top_products,
             "underperforming_products": underperforming,
             "forecast_summary": {
@@ -234,11 +250,11 @@ def generate_owner_briefing(
         since_last_visit_json=since_last,
         data_quality_json={
             "inventory_quality": inv["data_quality"],
-            "forecast_quality": forecast["confidence_quality"],
+            "forecast_quality": forecast.get("confidence_quality", "insufficient_data"),
             "customer_quality": customer["data_quality"],
             "limitations": list(set(inv["limitations"][:2] + forecast.get("limitations", [])[:2])),
         },
-        generated_by=generated_by,
+        generated_by=generated_by[:80],
     )
     db.add(briefing)
     db.commit()

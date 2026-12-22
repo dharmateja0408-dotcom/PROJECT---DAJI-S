@@ -90,14 +90,36 @@ def list_monitoring_runs(db: Session, *, business_id: uuid.UUID, limit: int = 30
 
 
 def get_monitoring_status() -> dict[str, Any]:
+    heartbeat = WORKER_STATE["last_heartbeat_at"]
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(heartbeat)).total_seconds() if heartbeat else None
+    healthy = bool(WORKER_STATE["running"] and age is not None
+                   and age <= 2 * WORKER_STATE["interval_seconds"] + 60
+                   and WORKER_STATE["last_cycle_status"] != "failed")
     return {
         **WORKER_STATE,
+        "healthy": healthy,
+        "process_scope": "current process",
         "paused_reason": (
             None
             if WORKER_STATE["running"]
-            else "Background scheduled worker is disabled (ENABLE_MONITORING_WORKER=false). Manual scans and API-triggered runs still work."
+            else "No scheduled worker is running in this API process. Manual scans remain available."
         ),
     }
+
+
+def _run_scheduled_cycle() -> None:
+    failures = []
+    with SessionLocal() as db:
+        business_ids = db.execute(select(Business.id)).scalars().all()
+        for bid in business_ids:
+            try:
+                run_monitoring_cycle_for_business(db, business_id=bid, run_type="scheduled")
+            except Exception as exc:
+                db.rollback()
+                failures.append(str(exc)[:200])
+                logger.exception("Monitoring failed for business %s", bid)
+    if failures:
+        raise RuntimeError(f"{len(failures)} business monitoring cycle(s) failed.")
 
 
 async def monitoring_loop(stop_event: asyncio.Event) -> None:
@@ -109,10 +131,8 @@ async def monitoring_loop(stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():
             WORKER_STATE["last_heartbeat_at"] = datetime.now(timezone.utc).isoformat()
             try:
-                with SessionLocal() as db:
-                    business_ids = db.execute(select(Business.id)).scalars().all()
-                    for bid in business_ids:
-                        run_monitoring_cycle_for_business(db, business_id=bid, run_type="scheduled")
+                await asyncio.to_thread(_run_scheduled_cycle)
+                WORKER_STATE["last_heartbeat_at"] = datetime.now(timezone.utc).isoformat()
                 WORKER_STATE["cycles_completed"] += 1
                 WORKER_STATE["last_cycle_status"] = "completed"
                 WORKER_STATE["last_error"] = None

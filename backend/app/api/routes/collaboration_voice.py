@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import CurrentUser
 from app.api.permissions import require_business_roles
 from app.core.tokens import decode_access_token
+from app.core.config import settings
+from app.api.deps import valid_access_session
 from app.db.models import BusinessMembership, CollaborationEvent, User
 from app.db.session import SessionLocal, get_db
 from app.services.advisor_v2 import ask_advisor_v2
@@ -145,11 +147,15 @@ def stream_collaboration_events(
 @router.websocket("/{business_id}/collaboration/runs/{run_id}/ws")
 async def collaboration_websocket(websocket: WebSocket, business_id: uuid.UUID, run_id: uuid.UUID):
     """Authenticated WebSocket stream delivering persisted real collaboration events."""
-    raw_token = websocket.query_params.get("token")
-    if not raw_token:
-        auth_header = websocket.headers.get("authorization", "")
-        if auth_header.lower().startswith("bearer "):
-            raw_token = auth_header[7:].strip()
+    origin = websocket.headers.get("origin")
+    if origin and origin not in settings.cors_origin_list:
+        await websocket.close(code=1008, reason="Forbidden origin")
+        return
+    protocols = websocket.scope.get("subprotocols", [])
+    auth_header = websocket.headers.get("authorization", "")
+    raw_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
+    if not raw_token and "dajis" in protocols:
+        raw_token = next((p[7:] for p in protocols if p.startswith("bearer.")), None)
 
     if not raw_token:
         await websocket.close(code=1008, reason="Authentication required")
@@ -174,11 +180,12 @@ async def collaboration_websocket(websocket: WebSocket, business_id: uuid.UUID, 
                 BusinessMembership.is_active.is_(True),
             )
         ).scalar_one_or_none()
-        if user is None or not user.is_active or membership is None:
+        if (user is None or not user.is_active or user.email_verified_at is None
+                or membership is None or not valid_access_session(db, payload, user_id)):
             await websocket.close(code=1008, reason="Forbidden")
             return
 
-    await websocket.accept()
+    await websocket.accept(subprotocol="dajis" if "dajis" in protocols else None)
     try:
         with SessionLocal() as db:
             events = db.execute(
@@ -239,11 +246,12 @@ def voice_query_endpoint(
 @router.get("/{business_id}/voice/sessions")
 def read_voice_sessions(
     business_id: uuid.UUID,
+    current_user: CurrentUser,
     limit: int = Query(default=30, ge=1, le=100),
     membership: BusinessMembership = Depends(require_business_roles("owner", "manager", "analyst", "viewer")),
     db: Session = Depends(get_db),
 ):
-    rows = list_voice_sessions(db, business_id=business_id, limit=limit)
+    rows = list_voice_sessions(db, business_id=business_id, user_id=current_user.id, limit=limit)
     return {
         "sessions": [
             {

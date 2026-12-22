@@ -68,8 +68,10 @@ export default function CollaborationHub() {
 
   async function openHistoryRun(runId: string) {
     if (!businessId) return;
-    const detail = await getCollaborationRunDetail(businessId, runId);
-    setActiveRun(detail);
+    try {
+      const detail = await getCollaborationRunDetail(businessId, runId);
+      setActiveRun(detail);
+    } catch { setError("Unable to load this collaboration run."); }
   }
 
   return (
@@ -79,7 +81,7 @@ export default function CollaborationHub() {
           <div className="v2-eyebrow">UPGRADE 9 · LIVE MULTI-INTELLIGENCE</div>
           <h1>Collaborative Intelligence Orchestrator</h1>
           <p>
-            Coordinate 9 independent specialist modules against your real database records.
+            Coordinate existing specialist modules against recorded business data.
             Every task state, duration, finding, conflict, and evidence reference is persisted from actual backend execution.
           </p>
         </div>
@@ -150,25 +152,27 @@ export default function CollaborationHub() {
             <div className="v2-card">
               <h3 className="v2-card-title"><Sparkles size={15} style={{ verticalAlign: "middle" }} /> Unified 8-Part Evidence-Backed Decision</h3>
               <div className="v2-grid-2" style={{ marginTop: 12 }}>
-                <div className="v2-list-item"><strong style={{ fontSize: 11, color: "#f58a43" }}>1. WHAT HAPPENED</strong><p style={{ fontSize: 12, margin: "6px 0 0" }}>{activeRun.structured_answer["1_what_happened"]}</p></div>
-                <div className="v2-list-item"><strong style={{ fontSize: 11, color: "#f58a43" }}>2. WHY</strong><p style={{ fontSize: 12, margin: "6px 0 0" }}>{activeRun.structured_answer["2_why_might_it_have_happened"]}</p></div>
-                <div className="v2-list-item"><strong style={{ fontSize: 11, color: "#f58a43" }}>4. WHAT COULD HAPPEN NEXT</strong><p style={{ fontSize: 12, margin: "6px 0 0" }}>{activeRun.structured_answer["4_what_could_happen_next"]}</p></div>
-                <div className="v2-list-item"><strong style={{ fontSize: 11, color: "#f58a43" }}>6. ESTIMATED IMPACT</strong><p style={{ fontSize: 12, margin: "6px 0 0" }}>{activeRun.structured_answer["6_estimated_business_impact"]}</p></div>
+                {[
+                  ["1. WHAT HAPPENED", "1_what_happened"],
+                  ["2. WHY", "2_why_might_it_have_happened"],
+                  ["3. SUPPORTING EVIDENCE", "3_supporting_evidence"],
+                  ["4. WHAT COULD HAPPEN NEXT", "4_what_could_happen_next"],
+                  ["5. RECOMMENDED ACTIONS", "5_recommended_actions"],
+                  ["6. ESTIMATED IMPACT", "6_estimated_business_impact"],
+                  ["7. CONFIDENCE", "7_confidence_level"],
+                  ["8. DATA LIMITATIONS", "8_data_limitations"],
+                ].map(([label, key]) => {
+                  const value = activeRun.structured_answer[key];
+                  return <div className="v2-list-item" key={key}>
+                    <strong style={{ fontSize: 11, color: "#f58a43" }}>{label}</strong>
+                    {Array.isArray(value) ? (
+                      value.length ? <ul>{value.map((entry: unknown, i: number) =>
+                        <li key={i}>{typeof entry === "string" ? entry : JSON.stringify(entry)}</li>
+                      )}</ul> : <p>No evidence recorded for this section.</p>
+                    ) : <p>{value || "Unavailable"}</p>}
+                  </div>;
+                })}
               </div>
-              <div className="v2-list-item" style={{ marginTop: 12 }}>
-                <strong style={{ fontSize: 11, color: "#f58a43" }}>5. RECOMMENDED ACTIONS</strong>
-                <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 12 }}>
-                  {(activeRun.structured_answer["5_recommended_actions"] || []).map((a: string, i: number) => <li key={i}>{a}</li>)}
-                </ul>
-              </div>
-              {activeRun.data_limitations?.length > 0 && (
-                <div className="v2-list-item" style={{ marginTop: 12 }}>
-                  <strong style={{ fontSize: 11, color: "#f5b36b" }}>8. DATA LIMITATIONS</strong>
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 11.5, color: "#c9d2e3" }}>
-                    {activeRun.data_limitations.map((l: string, i: number) => <li key={i}>{l}</li>)}
-                  </ul>
-                </div>
-              )}
             </div>
           )}
 
@@ -190,13 +194,13 @@ export default function CollaborationHub() {
               <h3 className="v2-card-title">Collaboration History ({runs.length})</h3>
               <div className="v2-list" style={{ maxHeight: 280, overflowY: "auto" }}>
                 {runs.map((r) => (
-                  <div key={r.id} className="v2-list-item" style={{ padding: 10, cursor: "pointer" }} onClick={() => openHistoryRun(r.id)}>
+                  <button key={r.id} className="v2-list-item" style={{ padding: 10, cursor: "pointer", textAlign: "left" }} onClick={() => openHistoryRun(r.id)}>
                     <div className="v2-row-between">
                       <strong style={{ fontSize: 12 }}>{r.question}</strong>
                       <span className={`v2-badge ${r.status}`}>{r.status}</span>
                     </div>
                     <div style={{ fontSize: 10, color: "#7f8aa0", marginTop: 4 }}>{new Date(r.created_at).toLocaleString()}</div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

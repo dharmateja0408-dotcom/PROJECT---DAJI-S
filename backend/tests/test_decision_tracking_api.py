@@ -16,9 +16,9 @@ client = TestClient(app)
 TEST_RECOMMENDATION_ID = "INV-001:tracking-integration-test"
 
 
-def install_current_recommendation(monkeypatch):
+def install_current_recommendation(monkeypatch, business_id=None):
     def fake_current(db, business, recommendation_id, **kwargs):
-        if recommendation_id != TEST_RECOMMENDATION_ID:
+        if recommendation_id != TEST_RECOMMENDATION_ID or (business_id and str(business.id) != business_id):
             return None
 
         return {
@@ -69,6 +69,18 @@ def update_status(business_id, headers, new_status, note=None):
         headers=headers,
         json=payload,
     )
+
+
+def test_pending_recommendation_history_is_empty_and_unknown_remains_hidden(decision_api_context, monkeypatch):
+    install_current_recommendation(monkeypatch)
+    business = decision_api_context["business"]
+    owner = decision_api_context["members"]["owner"]
+    response = client.get(history_url(business["id"]), headers=owner["headers"])
+    assert response.status_code == 200
+    assert response.json()["current_status"] == "pending"
+    assert response.json()["events"] == []
+    unknown = client.get(history_url(business["id"]).replace(TEST_RECOMMENDATION_ID, "unknown"), headers=owner["headers"])
+    assert unknown.status_code == 404
 
 
 def test_accept_complete_and_audit_history(
@@ -286,7 +298,7 @@ def test_tracking_isolated_between_businesses(
     decision_api_context,
     monkeypatch,
 ):
-    install_current_recommendation(monkeypatch)
+    install_current_recommendation(monkeypatch, decision_api_context["business"]["id"])
 
     owner = decision_api_context["members"]["owner"]
     first_business = decision_api_context["business"]

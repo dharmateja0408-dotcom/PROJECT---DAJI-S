@@ -6,6 +6,7 @@ and resolution tracking, per-user preferences, and optional SMTP email hooks.
 """
 
 import smtplib
+import ssl
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -138,13 +139,21 @@ def _send_email_if_configured(to_email: str, subject: str, body: str) -> bool:
         msg.set_content(body)
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=8) as server:
             if settings.SMTP_USE_TLS:
-                server.starttls()
+                server.starttls(context=ssl.create_default_context())
             if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
                 server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
             server.send_message(msg)
         return True
     except Exception:
         return False
+
+
+SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+
+def notification_matches(preference, severity: str, category: str) -> bool:
+    return (SEVERITY_RANK.get(severity, -1) >= SEVERITY_RANK.get(preference.min_severity, 5)
+            and category not in (preference.muted_categories_json or []))
 
 
 def evaluate_business_alerts(
@@ -160,12 +169,15 @@ def evaluate_business_alerts(
     created = 0
     updated = 0
     checks = 0
+    new_alerts = []
 
     def record(*args, **kwargs):
         nonlocal created, updated
         c, u = _upsert_alert(db, business_id=business_id, **kwargs)
         created += int(c)
         updated += int(u)
+        if c:
+            new_alerts.append((kwargs["severity"], kwargs["category"]))
 
     # 1. Sales decline / spike (7d vs prior 7d)
     checks += 1
@@ -220,7 +232,7 @@ def evaluate_business_alerts(
     inv = get_advanced_inventory_intelligence(db, business_id=business_id)
     inv_sum = inv["summary"]
     stk_rule = rules.get("stockout_risk_days")
-    if stk_rule and stk_rule.enabled:
+    if inv["inventory_safety"]["status"] == "verified" and stk_rule and stk_rule.enabled:
         for item in inv["items"]:
             if "out_of_stock" in item["flags"] or "stockout_risk" in item["flags"] or "below_reorder_point" in item["flags"]:
                 sev = "critical" if "out_of_stock" in item["flags"] else "high"
@@ -236,7 +248,7 @@ def evaluate_business_alerts(
                 )
 
     dead_rule = rules.get("dead_stock_days")
-    if dead_rule and dead_rule.enabled and inv_sum["dead_stock_count"] > 0:
+    if inv["inventory_safety"]["status"] == "verified" and dead_rule and dead_rule.enabled and inv_sum["dead_stock_count"] > 0:
         dead_skus = [i["sku"] for i in inv["items"] if "dead_stock" in i["flags"]][:10]
         record(
             rule_key="dead_stock_days",
@@ -250,7 +262,7 @@ def evaluate_business_alerts(
         )
 
     exp_rule = rules.get("expiry_warning_days")
-    if exp_rule and exp_rule.enabled and (inv_sum["expired_count"] > 0 or inv_sum["near_expiry_count"] > 0):
+    if inv["inventory_safety"]["status"] == "verified" and exp_rule and exp_rule.enabled and (inv_sum["expired_count"] > 0 or inv_sum["near_expiry_count"] > 0):
         record(
             rule_key="expiry_warning_days",
             dedupe_key="expiry_risk:summary",
@@ -381,7 +393,7 @@ def evaluate_business_alerts(
     # 8. Data quality gaps
     checks += 1
     dq_rule = rules.get("data_quality_gap")
-    if dq_rule and dq_rule.enabled and inv["limitations"]:
+    if inv["inventory_safety"]["status"] == "verified" and dq_rule and dq_rule.enabled and inv["limitations"]:
         record(
             rule_key="data_quality_gap",
             dedupe_key="data_quality:inventory",
@@ -406,10 +418,13 @@ def evaluate_business_alerts(
             )
         ).scalars().all()
         for p in prefs:
+            eligible_count = sum(notification_matches(p, severity, category) for severity, category in new_alerts)
+            if not eligible_count:
+                continue
             if _send_email_if_configured(
                 p.email_address,
-                f"DAJIS 2.0 Alert: {created} new business alert(s)",
-                f"DAJIS detected {created} new alert(s) and updated {updated} ongoing alert(s). Sign in to review supporting evidence.",
+                f"DAJIS 2.0 Alert: {eligible_count} new business alert(s)",
+                f"DAJIS detected {eligible_count} new alert(s) matching your preferences. Sign in to review supporting evidence.",
             ):
                 emailed += 1
 

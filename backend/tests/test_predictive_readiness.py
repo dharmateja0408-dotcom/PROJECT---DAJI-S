@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -36,7 +37,7 @@ def readiness_context():
         email = f"readiness-{uuid.uuid4().hex}@example.com"
         password = "SecurePassword123!"
 
-        registration = client.post(
+        registration = register_verified(client,
             "/api/v1/auth/register",
             json={
                 "email": email,

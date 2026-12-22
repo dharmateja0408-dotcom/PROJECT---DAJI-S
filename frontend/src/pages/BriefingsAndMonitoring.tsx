@@ -20,9 +20,11 @@ export default function BriefingsAndMonitoring() {
   const [runs, setRuns] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
   const loadAll = useCallback(async () => {
     if (!businessId) return;
+    try {
     const [b, st, r] = await Promise.all([
       getBriefings(businessId),
       getMonitoringStatus(businessId),
@@ -31,6 +33,8 @@ export default function BriefingsAndMonitoring() {
     setBriefings(b);
     setStatus(st);
     setRuns(r);
+    setError("");
+    } catch { setError("Unable to load briefings or monitoring status."); }
   }, [businessId]);
 
   useEffect(() => {
@@ -44,7 +48,7 @@ export default function BriefingsAndMonitoring() {
       await generateBriefing(businessId);
       setMessage("Fresh Intelligent Owner Briefing generated from verified business data.");
       await loadAll();
-    } finally {
+    } catch { setError("Unable to generate the briefing."); } finally {
       setBusy(false);
     }
   }
@@ -56,7 +60,7 @@ export default function BriefingsAndMonitoring() {
       const res = await triggerMonitoringRun(businessId, true);
       setMessage(`Monitoring cycle completed: ${res.checks_executed} checks, ${res.alerts_created} new alert(s), ${res.alerts_updated} updated.`);
       await loadAll();
-    } finally {
+    } catch { setError("Monitoring scan failed."); } finally {
       setBusy(false);
     }
   }
@@ -82,6 +86,7 @@ export default function BriefingsAndMonitoring() {
       </div>
 
       {message && <div className="v2-banner ok">{message}</div>}
+      {error && <div className="v2-banner error" role="alert">{error}</div>}
 
       {status && !status.running && (
         <div className="v2-banner warn">
@@ -89,6 +94,7 @@ export default function BriefingsAndMonitoring() {
           <span>{status.paused_reason}</span>
         </div>
       )}
+      {status?.running && !status.healthy && <div className="v2-banner warn">Scheduled worker is running with an unhealthy or pending cycle. {status.last_error}</div>}
 
       <div className="v2-tabs">
         <button className={`v2-tab ${tab === "briefings" ? "active" : ""}`} onClick={() => setTab("briefings")}>Owner Briefings ({briefings.length})</button>
@@ -106,7 +112,7 @@ export default function BriefingsAndMonitoring() {
                   <span className="v2-badge ok"><Sparkles size={11} /> Latest Briefing · {latest.briefing_date}</span>
                   <h2 style={{ margin: "10px 0 4px", fontSize: 19 }}>{latest.headline}</h2>
                   <p style={{ margin: 0, fontSize: 11.5, color: "#8892a6" }}>
-                    Generated {new Date(latest.generated_at).toLocaleString()} · New alerts since previous visit: {latest.since_last_visit?.new_alerts_since ?? 0}
+                    Historical snapshot · Generated {new Date(latest.generated_at).toLocaleString("en-IN", { timeZone: activeBusiness?.timezone })} · New alerts since previous visit: {latest.since_last_visit?.new_alerts_since ?? "No previous briefing"}
                   </p>
                 </div>
               </div>

@@ -1,8 +1,9 @@
+import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,8 +17,9 @@ from app.core.refresh_tokens import (
 from app.core.security import hash_password, verify_password
 from app.core.tokens import create_access_token
 from app.db.models import AuthRefreshToken, AuthSession, User
-from app.db.session import get_db
-from app.schemas.auth import Token, UserLogin, UserRead, UserRegister
+from app.db.session import SessionLocal, get_db
+from app.schemas.auth import EmailRequest, EmailTokenRequest, PasswordResetRequest, Token, UserLogin, UserRead, UserRegister
+from app.services.auth_email import consume_email_token, issue_email_token
 
 router = APIRouter(
     prefix="/api/v1/auth",
@@ -26,6 +28,37 @@ router = APIRouter(
 
 REFRESH_COOKIE_NAME = "dajis_refresh"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
+
+RECOVERY_RESPONSES = {
+    "/api/v1/auth/resend-verification": {"message": "If verification is required, check your email."},
+    "/api/v1/auth/forgot-password": {"message": "If this account exists, check your email for recovery instructions."},
+}
+
+
+logger = logging.getLogger(__name__)
+
+
+def process_recovery_email(email: str, purpose: str) -> None:
+    """Process recovery after the response using an independent session."""
+    try:
+        with SessionLocal() as db:
+            user = db.execute(select(User).where(
+                func.lower(User.email) == email,
+            ).with_for_update()).scalar_one_or_none()
+            if not user or not user.is_active:
+                return
+            if (purpose == "verify" and user.email_verified_at is None) or (
+                purpose == "reset" and user.email_verified_at is not None
+            ):
+                issue_email_token(db, user, purpose)
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            logger.warning("Recovery email delivery unavailable")
+        elif exc.status_code != 429:
+            logger.error("Recovery processing failed with status %s", exc.status_code)
+    except Exception as exc:
+        # Exception details can contain addresses or token values.
+        logger.error("Recovery processing failed (%s)", type(exc).__name__)
 
 # Used for a password verification attempt when an email does not exist.
 DUMMY_PASSWORD_HASH = hash_password(
@@ -98,7 +131,7 @@ def create_login_session(
 
     set_refresh_cookie(response, raw_refresh_token)
 
-    access_token, expires_in = create_access_token(str(user.id))
+    access_token, expires_in = create_access_token(str(user.id), str(auth_session.id))
 
     return Token(
         access_token=access_token,
@@ -137,7 +170,8 @@ def register_user(
     db.add(user)
 
     try:
-        db.commit()
+        db.flush()
+        issue_email_token(db, user, "verify", new_registration=True)
         db.refresh(user)
 
     except IntegrityError as exc:
@@ -148,6 +182,37 @@ def register_user(
         ) from exc
 
     return user
+
+
+@router.post("/verify-email")
+def verify_email(payload: EmailTokenRequest, db: Session = Depends(get_db)):
+    user = consume_email_token(db, payload.token, "verify")
+    user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+    db.commit()
+    return {"message": "Email verified. You can now sign in."}
+
+
+@router.post("/resend-verification")
+def resend_verification(payload: EmailRequest, background_tasks: BackgroundTasks):
+    background_tasks.add_task(process_recovery_email, str(payload.email).strip().casefold(), "verify")
+    return RECOVERY_RESPONSES["/api/v1/auth/resend-verification"]
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: EmailRequest, background_tasks: BackgroundTasks):
+    background_tasks.add_task(process_recovery_email, str(payload.email).strip().casefold(), "reset")
+    return RECOVERY_RESPONSES["/api/v1/auth/forgot-password"]
+
+
+@router.post("/reset-password")
+def reset_password(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    user = consume_email_token(db, payload.token, "reset")
+    user.password_hash = hash_password(payload.password)
+    db.execute(update(AuthSession).where(
+        AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None),
+    ).values(revoked_at=datetime.now(UTC)))
+    db.commit()
+    return {"message": "Password updated. Please sign in again."}
 
 
 @router.post(
@@ -177,6 +242,9 @@ def login_user(
             detail="Incorrect email or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if user.email_verified_at is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Verify your email before signing in.")
 
     return create_login_session(db, user, response)
 
@@ -243,7 +311,7 @@ def refresh_access_token(
 
     user = db.get(User, auth_session.user_id)
 
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.email_verified_at is None:
         auth_session.revoked_at = now
         db.commit()
         return invalid_refresh_response()
@@ -270,7 +338,7 @@ def refresh_access_token(
 
     set_refresh_cookie(response, new_raw_token)
 
-    access_token, expires_in = create_access_token(str(user.id))
+    access_token, expires_in = create_access_token(str(user.id), str(auth_session.id))
 
     return Token(
         access_token=access_token,

@@ -25,9 +25,21 @@ from sqlalchemy import Date, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Product, ProductAvailability, SalesLineItem
+from app.services.predictive_readiness import get_predictive_readiness
+from app.services.reporting_window import completed_day_window
 
 MIN_HISTORY_DAYS = 14
 DEFAULT_BACKTEST_DAYS = 7
+
+
+def availability_evidence(rows) -> dict:
+    complete = [row for row in rows if row.observation_complete is True]
+    return {
+        "status": "no_availability_evidence" if not rows else "observed" if complete else "incomplete_observation",
+        "stockout_days_observed": sum(row.available_minutes == 0 for row in complete),
+        "partial_stockout_days": sum(0 < row.available_minutes < row.observed_minutes for row in complete),
+        "incomplete_observation_days": len(rows) - len(complete),
+    }
 
 
 def _mean(vals: list[float]) -> float:
@@ -277,7 +289,12 @@ def run_model_selection_forecast(
     limitations = [
         "Forecasts extrapolate historical patterns and are not guaranteed outcomes.",
         "Price-elasticity and external holiday effects are only reflected when present in historical observations.",
+        "Prediction bands are approximate residual-based estimates, not calibrated coverage guarantees.",
     ]
+    if granularity in ("weekly", "monthly"):
+        limitations.append(
+            "Period bands sum daily bounds and are not calibrated prediction intervals for the period total."
+        )
     if n < 28:
         limitations.append(f"History has {n} days (<28 days); weekly seasonality confidence is limited.")
 
@@ -328,11 +345,18 @@ def get_advanced_forecast_report(
     """Run model-selection forecast across organization, category, or SKU level."""
     zone = ZoneInfo(business_timezone)
     local_date_expr = cast(func.timezone(business_timezone, SalesLineItem.transaction_date), Date).label("d")
-    cutoff = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+    readiness = get_predictive_readiness(
+        db, business_id=business_id, business_timezone=business_timezone, lookback_days=lookback_days,
+    )
+    if not readiness["revenue_forecast_ready"]:
+        return {"status": "insufficient_data", "scope": scope, "sku": sku,
+                "forecast": [], "model_comparison": [], "limitations": readiness["blockers"]}
+    cutoff, end = completed_day_window(business_timezone, lookback_days)
 
     filters = [
         SalesLineItem.business_id == business_id,
         SalesLineItem.transaction_date >= cutoff,
+        SalesLineItem.transaction_date < end,
     ]
     metric_col = func.sum(SalesLineItem.net_amount)
     metric_label = "revenue"
@@ -345,7 +369,7 @@ def get_advanced_forecast_report(
         stmt = select(local_date_expr, metric_col.label("val"))
         metric_label = "units"
     elif scope == "category" and category:
-        stmt = stmt.join(
+        stmt = stmt.select_from(SalesLineItem).join(
             Product,
             (Product.business_id == SalesLineItem.business_id) & (Product.sku == SalesLineItem.sku),
         )
@@ -367,8 +391,8 @@ def get_advanced_forecast_report(
 
     # Build continuous calendar series
     value_map = {r.d: float(r.val or 0) for r in rows}
-    start_d = rows[0].d
-    end_d = rows[-1].d
+    start_d = cutoff.astimezone(zone).date()
+    end_d = end.astimezone(zone).date() - timedelta(days=1)
     dates: list[date] = []
     vals: list[float] = []
     cur = start_d
@@ -379,6 +403,8 @@ def get_advanced_forecast_report(
 
     # Check stockout availability evidence if SKU scoped
     stockout_days = 0
+    partial_stockout_days = 0
+    incomplete_days = 0
     availability_status = "not_applicable"
     if scope == "sku" and sku:
         av_rows = db.execute(
@@ -389,11 +415,11 @@ def get_advanced_forecast_report(
                 ProductAvailability.availability_date <= end_d,
             )
         ).scalars().all()
-        if av_rows:
-            stockout_days = sum(1 for a in av_rows if a.availability_status == "out_of_stock")
-            availability_status = "observed"
-        else:
-            availability_status = "no_availability_evidence"
+        evidence = availability_evidence(av_rows)
+        stockout_days = evidence["stockout_days_observed"]
+        partial_stockout_days = evidence["partial_stockout_days"]
+        incomplete_days = evidence["incomplete_observation_days"]
+        availability_status = evidence["status"]
 
     result = run_model_selection_forecast(
         vals, dates, horizon_days=horizon_days, granularity=granularity, metric_label=metric_label
@@ -419,6 +445,8 @@ def get_advanced_forecast_report(
         "stockout_evidence": {
             "status": availability_status,
             "stockout_days_observed": stockout_days,
+            "partial_stockout_days": partial_stockout_days,
+            "incomplete_observation_days": incomplete_days,
         },
         **result,
     }

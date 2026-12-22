@@ -10,7 +10,7 @@ from app.db.models.assistant import (
     AssistantMessage,
     AssistantRateLimit,
 )
-from app.db.models.auth_session import AuthRefreshToken, AuthSession
+from app.db.models.auth_session import AuthEmailToken, AuthRefreshToken, AuthSession
 from app.db.models.business import Business
 from app.db.models.collaboration import (
     CollaborationEvent,

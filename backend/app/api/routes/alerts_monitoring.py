@@ -5,13 +5,14 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser
 from app.api.permissions import require_business_roles
-from app.db.models import AlertPreference, AlertRule, BusinessMembership
+from app.db.models import AlertPreference, AlertRule, BusinessAlert, BusinessMembership
 from app.db.session import get_db
+from app.services.inventory_safety import INVENTORY_ALERT_CATEGORIES, INVENTORY_REASON, is_inventory_alert
 from app.services.alerts_engine import (
     ensure_default_rules,
     evaluate_business_alerts,
@@ -48,6 +49,18 @@ class AlertPrefUpdate(BaseModel):
 
 
 def _ser_alert(a) -> dict:
+    if is_inventory_alert(a.category):
+        return {
+            "id": str(a.id), "rule_key": a.rule_key, "category": a.category,
+            "severity": "info", "title": "Unverified historical inventory alert",
+            "summary": INVENTORY_REASON, "recommended_action": None, "evidence": {},
+            "verification_status": "unverified", "source_freshness_at": None,
+            "status": a.status, "occurrence_count": a.occurrence_count,
+            "detected_at": a.detected_at.isoformat(), "last_seen_at": a.last_seen_at.isoformat(),
+            "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,
+            "resolved_at": a.resolved_at.isoformat() if a.resolved_at else None,
+            "resolution_note": a.resolution_note,
+        }
     return {
         "id": str(a.id),
         "rule_key": a.rule_key,
@@ -99,7 +112,10 @@ def read_alerts(
     db: Session = Depends(get_db),
 ):
     rows = list_alerts(db, business_id=business_id, status=status_filter, severity=severity, category=category, limit=limit)
-    unread_count = sum(1 for a in rows if a.status == "open")
+    unread_count = db.scalar(select(func.count(BusinessAlert.id)).where(
+        BusinessAlert.business_id == business_id, BusinessAlert.status == "open",
+        BusinessAlert.category.not_in(INVENTORY_ALERT_CATEGORIES),
+    )) or 0
     return {"alerts": [_ser_alert(a) for a in rows], "open_count": unread_count}
 
 

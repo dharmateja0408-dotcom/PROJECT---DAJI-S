@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -29,7 +30,7 @@ def coverage_context():
         email = f"coverage-{uuid.uuid4().hex}@example.com"
         password = "SecurePassword123!"
 
-        registration = client.post(
+        registration = register_verified(client,
             "/api/v1/auth/register",
             json={
                 "email": email,

@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -25,7 +26,7 @@ def create_user():
     email = f"inventory-{uuid.uuid4().hex}@example.com"
     password = "SecurePassword123!"
 
-    registration = client.post(
+    registration = register_verified(client,
         "/api/v1/auth/register",
         json={
             "email": email,
@@ -228,41 +229,20 @@ def test_owner_gets_latest_inventory_summary():
         data = response.json()
 
         assert data["latest_snapshot_date"] == "2026-12-18"
-        assert data["oldest_snapshot_date"] == "2026-12-17"
-
-        # Four products have snapshots; SKU-D does not.
+        assert data["oldest_snapshot_date"] == "2026-12-16"
         assert data["product_count"] == 4
         assert data["products_without_snapshot"] == 1
-
-        # Latest SKU-A quantity is 10, not 100 + 10.
-        assert Decimal(data["total_units"]) == Decimal("37.000")
-
-        assert data["low_stock_count"] == 1
-        assert data["out_of_stock_count"] == 1
-        assert data["reorder_level_unset_count"] == 1
-
-        # SKU-A: 10 x 60 = 600
-        # SKU-B:  0 x 39 = 0
-        # SKU-C: 25 x 125 = 3125
-        # SKU-E: cost unknown, so not valued.
-        assert Decimal(data["total_inventory_value"]) == Decimal("3725.000")
-        assert data["unvalued_product_count"] == 1
-
-        products = {
-            item["sku"]: item for item in data["products"]
-        }
-
-        assert Decimal(products["SKU-A"]["quantity_on_hand"]) == Decimal("10")
-        assert products["SKU-A"]["stock_status"] == "low_stock"
-        assert products["SKU-A"]["unit_cost_source"] == "product_catalog"
-        assert Decimal(products["SKU-A"]["inventory_value"]) == Decimal("600")
-
-        assert products["SKU-B"]["stock_status"] == "out_of_stock"
-        assert products["SKU-E"]["stock_status"] == "reorder_level_unset"
-        assert products["SKU-E"]["inventory_value"] is None
-        assert products["SKU-C"]["stock_status"] == "healthy"
-
-        assert data["products_truncated"] is False
+        assert data["inventory_safety"]["status"] == "unverified"
+        for field in ("total_units", "low_stock_count", "out_of_stock_count",
+                      "reorder_level_unset_count", "total_inventory_value", "unvalued_product_count"):
+            assert data[field] is None
+        assert data["products"] == []
+        history = [r for r in data["observations"] if r["sku"] == "SKU-A"]
+        assert [(r["snapshot_date"], Decimal(r["quantity_on_hand"])) for r in history] == [
+            ("2026-12-18", Decimal("10")), ("2026-12-16", Decimal("100")),
+        ]
+        assert any(r["sku"] == "SKU-B" and Decimal(r["quantity_on_hand"]) == 0 for r in data["observations"])
+        assert not any(r["sku"] == "SKU-D" for r in data["observations"])
 
     finally:
         cleanup([user_id], business_ids)
@@ -288,14 +268,11 @@ def test_product_limit_marks_truncated_results():
         data = response.json()
 
         assert data["product_count"] == 4
-        assert len(data["products"]) == 2
-        assert data["products_truncated"] is True
-
-        # Out-of-stock and low-stock products appear first.
-        assert [item["sku"] for item in data["products"]] == [
-            "SKU-B",
-            "SKU-A",
-        ]
+        # A limit must not turn observations into a ranked current-stock list.
+        assert data["products"] == []
+        assert data["products_truncated"] is False
+        assert data["inventory_safety"]["status"] == "unverified"
+        assert len(data["observations"]) == 5
 
     finally:
         cleanup([user_id], business_ids)
@@ -347,7 +324,7 @@ def test_non_member_cannot_read_another_business_inventory():
         cleanup([owner_id, outsider_id], business_ids)
 
 
-def test_empty_business_returns_zero_inventory_metrics():
+def test_empty_business_returns_unknown_inventory_metrics():
     user_id, headers = create_user()
     business_ids = []
 
@@ -366,12 +343,12 @@ def test_empty_business_returns_zero_inventory_metrics():
 
         assert data["product_count"] == 0
         assert data["products_without_snapshot"] == 0
-        assert Decimal(data["total_units"]) == Decimal("0.000")
-        assert data["low_stock_count"] == 0
-        assert data["out_of_stock_count"] == 0
-        assert Decimal(data["total_inventory_value"]) == Decimal("0.000")
-        assert data["unvalued_product_count"] == 0
+        for field in ("total_units", "low_stock_count", "out_of_stock_count",
+                      "total_inventory_value", "unvalued_product_count"):
+            assert data[field] is None
         assert data["products"] == []
+        assert data["observations"] == []
+        assert data["inventory_safety"]["status"] == "unverified"
 
     finally:
         cleanup([user_id], business_ids)

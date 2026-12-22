@@ -1,20 +1,27 @@
+import json
+import time
 import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfoNotFoundError
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, valid_access_session
+from app.core.tokens import decode_access_token
 from app.api.permissions import require_business_roles
 from app.db.models import (
     AssistantConversation,
     AssistantMessage,
     Business,
     BusinessMembership,
+    User,
 )
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.schemas.assistant import (
     AssistantConversationCreate,
     AssistantConversationRead,
@@ -29,6 +36,7 @@ from app.services.assistant import (
     AssistantOutputError,
     AssistantUnavailableError,
     generate_assistant_answer,
+    stream_assistant_answer,
     build_deterministic_sales_summary,
     run_approved_analytics_tools,
 )
@@ -251,3 +259,121 @@ def send_assistant_message(
 def settings_model_name() -> str:
     from app.core.config import settings
     return settings.OLLAMA_MODEL
+
+
+class VoiceStreamRequest(AssistantMessageCreate):
+    locale: Literal["en-IN", "te-IN", "hi-IN"] = "en-IN"
+
+
+@router.post("/{business_id}/assistant/conversations/{conversation_id}/messages/stream")
+def stream_assistant_message(
+    business_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    payload: VoiceStreamRequest,
+    request: Request,
+    current_user: CurrentUser,
+    membership: BusinessMembership = Depends(require_business_roles(*READ_ROLES)),
+    db: Session = Depends(get_db),
+):
+    """Authenticated NDJSON text stream for voice; no microphone audio is stored."""
+    user_id = current_user.id
+    access_token = request.headers["authorization"].split(" ", 1)[1]
+    conversation = _owned_conversation(db, business_id=business_id,
+                                         conversation_id=conversation_id, user_id=user_id)
+    business = db.get(Business, business_id)
+    if business is None:
+        raise HTTPException(status_code=404, detail="Business not found.")
+    try:
+        consume_assistant_request(db, user_id)
+    except AssistantRateLimitExceeded as exc:
+        raise HTTPException(status_code=429, detail="DAJIS AI request limit reached.",
+                            headers={"Retry-After": str(exc.retry_after)}) from None
+
+    question = payload.content
+    db.add(AssistantMessage(conversation_id=conversation_id, role="user", content=question))
+    conversation.updated_at = datetime.now(timezone.utc)
+    if conversation.title == "New conversation":
+        conversation.title = question[:117] + "…" if len(question) > 120 else question
+    db.commit()
+    snapshot = run_approved_analytics_tools(db, business)
+    rows = db.scalars(select(AssistantMessage).where(
+        AssistantMessage.conversation_id == conversation_id
+    ).order_by(AssistantMessage.created_at.desc(), AssistantMessage.id.desc()).limit(12)).all()
+    history = [{"role": row.role, "content": row.content} for row in reversed(rows)]
+    deterministic = build_deterministic_sales_summary(question_history=history, analytics_snapshot=snapshot)
+
+    def authorize_stream():
+        try:
+            claims = decode_access_token(access_token)
+            if claims.get("type") != "access" or uuid.UUID(claims["sub"]) != user_id:
+                raise PermissionError()
+        except Exception:
+            raise PermissionError("Session ended.") from None
+        with SessionLocal() as check_db:
+            user = check_db.get(User, user_id)
+            member = check_db.scalar(select(BusinessMembership.id).where(
+                BusinessMembership.business_id == business_id,
+                BusinessMembership.user_id == user_id,
+                BusinessMembership.is_active.is_(True),
+            ))
+            if (not user or not user.is_active or user.email_verified_at is None
+                    or member is None or not valid_access_session(check_db, claims, user_id)):
+                raise PermissionError("Session ended.")
+
+    def save_answer(output, model_name):
+        authorize_stream()
+        with SessionLocal() as save_db:
+            active = save_db.scalar(select(BusinessMembership.id).where(
+                BusinessMembership.business_id == business_id,
+                BusinessMembership.user_id == user_id,
+                BusinessMembership.is_active.is_(True),
+            ))
+            if active is None:
+                raise PermissionError("Membership ended.")
+            _owned_conversation(save_db, business_id=business_id,
+                                conversation_id=conversation_id, user_id=user_id)
+            context = snapshot["business_snapshot"]
+            msg = AssistantMessage(conversation_id=conversation_id, role="assistant",
+                content=output.answer, message_metadata={
+                    "sources": output.sources, "model": model_name,
+                    "tools_used": snapshot["tools_used"],
+                    "context_generated_at": context["generated_at"],
+                    "data_quality_status": context["data_quality"]["overall_status"],
+                })
+            save_db.add(msg)
+            save_db.commit()
+            save_db.refresh(msg)
+            return str(msg.id)
+
+    async def events():
+        def line(event):
+            return json.dumps(event, ensure_ascii=False) + "\n"
+        try:
+            await run_in_threadpool(authorize_stream)
+            last_check = time.monotonic()
+            output = None
+            if deterministic is not None:
+                output = deterministic
+                yield line({"type": "delta", "text": output.answer})
+            else:
+                async for event in stream_assistant_answer(question_history=history, analytics_snapshot=snapshot, locale=payload.locale):
+                    if time.monotonic() - last_check >= 5:
+                        await run_in_threadpool(authorize_stream)
+                        last_check = time.monotonic()
+                    if event["type"] == "delta":
+                        yield line(event)
+                    else:
+                        output = event["output"]
+            if output is None:
+                raise AssistantOutputError("Incomplete response.")
+            model_name = "DAJIS verified analytics" if deterministic is not None else settings_model_name()
+            message_id = await run_in_threadpool(save_answer, output, model_name)
+            yield line({"type": "complete", "message_id": message_id, "text": output.answer})
+        except (AssistantUnavailableError, AssistantOutputError, PermissionError):
+            yield line({"type": "error", "message": "Voice response unavailable. Please retry."})
+        except Exception:
+            # Do not include provider errors, transcripts or credentials in stream/logs.
+            yield line({"type": "error", "message": "Voice response could not be saved. Please retry."})
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

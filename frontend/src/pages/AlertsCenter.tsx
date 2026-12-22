@@ -22,9 +22,16 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
   const [prefs, setPrefs] = useState<any>({ in_app_enabled: true, email_enabled: false, email_address: "", min_severity: "low" });
   const [statusFilter, setStatusFilter] = useState("");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function perform(action: () => Promise<void>) {
+    setError("");
+    try { await action(); } catch { setError("The alert request failed. Check your permissions and try again."); }
+  }
 
   const loadAll = useCallback(async () => {
     if (!businessId) return;
+    try {
     const [a, r, p] = await Promise.all([
       getAlerts(businessId, statusFilter ? { status: statusFilter } : {}),
       getAlertRules(businessId),
@@ -34,6 +41,7 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
     onCountChange?.(a.open_count);
     setRules(r);
     setPrefs(p);
+    } catch { setError("Unable to load alert settings or notifications."); }
   }, [businessId, statusFilter, onCountChange]);
 
   useEffect(() => {
@@ -78,11 +86,12 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
         </div>
         <div className="v2-actions">
           <button className="v2-btn" onClick={loadAll}><RefreshCw size={14} /> Refresh</button>
-          <button className="v2-btn v2-btn-primary" onClick={handleEvaluate}><Bell size={14} /> Evaluate Rules Now</button>
+          <button className="v2-btn v2-btn-primary" onClick={() => perform(handleEvaluate)}><Bell size={14} /> Evaluate Rules Now</button>
         </div>
       </div>
 
       {message && <div className="v2-banner ok">{message}</div>}
+      {error && <div className="v2-banner error" role="alert">{error}</div>}
 
       <div className="v2-tabs">
         <button className={`v2-tab ${tab === "alerts" ? "active" : ""}`} onClick={() => setTab("alerts")}>Alert Feed ({alerts.length})</button>
@@ -119,8 +128,8 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
                       </div>
                     </div>
                     <div className="v2-actions">
-                      {a.status === "open" && <button className="v2-btn" onClick={() => handleAction(a.id, "acknowledged")}><Check size={13} /> Ack</button>}
-                      {a.status !== "resolved" && <button className="v2-btn v2-btn-success" onClick={() => handleAction(a.id, "resolved")}><CheckCheck size={13} /> Resolve</button>}
+                      {a.status === "open" && <button className="v2-btn" onClick={() => perform(() => handleAction(a.id, "acknowledged"))}><Check size={13} /> Ack</button>}
+                      {a.status !== "resolved" && <button className="v2-btn v2-btn-success" onClick={() => perform(() => handleAction(a.id, "resolved"))}><CheckCheck size={13} /> Resolve</button>}
                     </div>
                   </div>
                 </div>
@@ -141,7 +150,7 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
                     <td><span className={`v2-badge ${r.severity}`}>{r.severity}</span></td>
                     <td>{r.threshold_value} {r.threshold_unit}</td>
                     <td><span className={`v2-badge ${r.enabled ? "ok" : "paused"}`}>{r.enabled ? "enabled" : "disabled"}</span></td>
-                    <td><button className="v2-btn" onClick={() => handleToggleRule(r)}>{r.enabled ? "Disable" : "Enable"}</button></td>
+                    <td><button className="v2-btn" onClick={() => perform(() => handleToggleRule(r))}>{r.enabled ? "Disable" : "Enable"}</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -149,7 +158,7 @@ export default function AlertsCenter({ onCountChange }: { onCountChange?: (openC
           </div>
         </div>
       ) : (
-        <form className="v2-card" onSubmit={handleSavePrefs} style={{ maxWidth: 520 }}>
+        <form className="v2-card" onSubmit={e => { e.preventDefault(); void perform(() => handleSavePrefs(e)); }} style={{ maxWidth: 520 }}>
           <h3 className="v2-card-title">My Alert Preferences</h3>
           <div className="v2-list">
             <label style={{ display: "flex", gap: 8, fontSize: 12 }}><input type="checkbox" checked={prefs.in_app_enabled} onChange={(e) => setPrefs({ ...prefs, in_app_enabled: e.target.checked })} /> Enable in-app notifications</label>

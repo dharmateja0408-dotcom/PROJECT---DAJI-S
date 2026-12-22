@@ -45,5 +45,5 @@ class DecisionStatusEventRead(BaseModel):
 class DecisionStatusHistoryRead(BaseModel):
     business_id: UUID
     recommendation_id: str
-    current_status: StoredLifecycleStatus
+    current_status: LifecycleStatus
     events: list[DecisionStatusEventRead]

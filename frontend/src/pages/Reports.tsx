@@ -110,9 +110,9 @@ function exportCsv(report: BusinessIntelligenceReport) {
 
   add("Inventory", "Catalogue products with snapshots", "", context.inventory.product_count);
   add("Inventory", "Products without snapshots", "", context.inventory.products_without_snapshot);
-  add("Inventory", "Low stock", "", context.inventory.low_stock_count);
-  add("Inventory", "Out of stock", "", context.inventory.out_of_stock_count);
-  add("Inventory", "Inventory value", "", context.inventory.total_inventory_value);
+  add("Inventory", "Low stock", "", context.inventory.low_stock_count ?? "Unavailable");
+  add("Inventory", "Out of stock", "", context.inventory.out_of_stock_count ?? "Unavailable");
+  add("Inventory", "Inventory value", "", context.inventory.total_inventory_value ?? "Unavailable");
   context.inventory.products.forEach((item) => add("Inventory product", item.sku, item.product_name, item.quantity_on_hand, `Status: ${item.stock_status}; Snapshot: ${item.snapshot_date}; Reorder level: ${item.reorder_level ?? "Unset"}`));
 
   add("Customer feedback", "Review count", "", context.customer.total_reviews);
@@ -235,7 +235,7 @@ export default function Reports() {
           <div className="reports-kpis">
             <article className="reports-kpi panel"><span>Total revenue</span><strong>{money(report.context.sales.total_revenue)}</strong><small>{report.context.sales.transaction_count.toLocaleString("en-IN")} recorded transactions</small></article>
             <article className="reports-kpi panel"><span>Average order value</span><strong>{money(report.context.sales.average_order_value)}</strong><small>{report.context.sales.units_sold} units recorded</small></article>
-            <article className="reports-kpi panel"><span>Inventory risk</span><strong>{(report.context.inventory.low_stock_count + report.context.inventory.out_of_stock_count).toLocaleString("en-IN")}</strong><small>{report.context.inventory.low_stock_count} low stock · {report.context.inventory.out_of_stock_count} out of stock</small></article>
+            <article className="reports-kpi panel"><span>Inventory risk</span><strong>{report.context.inventory.inventory_safety?.status === "unverified" ? "Unavailable" : ((report.context.inventory.low_stock_count ?? 0) + (report.context.inventory.out_of_stock_count ?? 0)).toLocaleString("en-IN")}</strong><small>{report.context.inventory.inventory_safety?.status === "unverified" ? "Inventory data not yet verified" : `${report.context.inventory.low_stock_count} low stock · ${report.context.inventory.out_of_stock_count} out of stock`}</small></article>
             <article className="reports-kpi panel"><span>Customer feedback</span><strong>{report.context.customer.total_reviews.toLocaleString("en-IN")}</strong><small>Average rating: {report.context.customer.average_rating ?? "Not available"}</small></article>
           </div>
 

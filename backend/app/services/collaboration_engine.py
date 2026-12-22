@@ -147,7 +147,7 @@ def _build_structured_answer(
     what_next = (
         outputs["predictive"]["summary"]
         if "predictive" in outputs
-        else "Run Forecasting once sufficient sales history (≥14 days) is recorded."
+        else "Forecast evidence was not available in this run."
     )
 
     evidence_refs = []
@@ -174,7 +174,7 @@ def _build_structured_answer(
         "5_recommended_actions": actions_text,
         "6_estimated_business_impact": "; ".join(impact_parts) if impact_parts else "Quantitative impact requires complete cost and sales history.",
         "7_confidence_level": confidence,
-        "8_data_limitations": list(dict.fromkeys(limitations))[:8],
+        "8_data_limitations": list(dict.fromkeys(limitations)),
     }
 
 
@@ -338,6 +338,8 @@ def get_collaboration_run_detail(db: Session, *, business_id: uuid.UUID, run_id:
     tasks = db.execute(
         select(IntelligenceTask).where(IntelligenceTask.run_id == run.id)
     ).scalars().all()
+    order = {step["specialist_key"]: index for index, step in enumerate(run.execution_plan_json or [])}
+    tasks.sort(key=lambda task: (order.get(task.specialist_key, len(order)), str(task.id)))
     events = db.execute(
         select(CollaborationEvent)
         .where(CollaborationEvent.run_id == run.id)

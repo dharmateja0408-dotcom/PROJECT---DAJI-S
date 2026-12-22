@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ TEST_PASSWORD = "SecurePassword123!"
 def create_test_user():
     email = f"login-{uuid.uuid4().hex}@example.com"
 
-    registration = client.post(
+    registration = register_verified(client,
         "/api/v1/auth/register",
         json={
             "email": email,

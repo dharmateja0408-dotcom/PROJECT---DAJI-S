@@ -186,6 +186,10 @@ def merge_open_tracked_recommendations(recommendations, states):
         ):
             continue
         snapshot = deepcopy(state.recommendation_snapshot)
+        # Historical decisions remain available in history, but cannot become
+        # current purchasing or stock recommendations without verified data.
+        if snapshot.get("rule_id") in {"INV-001", "INV-002", "INV-003"}:
+            continue
         snapshot["lifecycle_status"] = state.status
         snapshot["lifecycle_updated_at"] = state.updated_at
         snapshot["lifecycle_note"] = state.note

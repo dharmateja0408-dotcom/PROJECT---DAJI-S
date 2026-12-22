@@ -249,6 +249,18 @@
   overflow-x: auto;
 }
 
+.inventory-health-table {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.inventory-health-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #171d28;
+}
+
 .v2-table {
   width: 100%;
   border-collapse: collapse;

@@ -127,6 +127,7 @@ export default function OrganizationStores() {
 
           <div className="v2-card">
             <h3 className="v2-card-title">Branch Comparison</h3>
+            {comparison?.inventory_safety && <p role="status">{comparison.inventory_safety.reason}</p>}
             {!comparison || comparison.branches.length === 0 ? (
               <div className="v2-empty">No branches configured yet.</div>
             ) : (
@@ -139,8 +140,8 @@ export default function OrganizationStores() {
                         <td><strong>{b.name}</strong><div style={{ fontSize: 10, color: "#7f8aa0" }}>{b.code}</div></td>
                         <td>{b.store_type}</td>
                         <td>{b.city || "—"}</td>
-                        <td>{b.tracked_skus}</td>
-                        <td>{b.inventory_units}</td>
+                        <td>{b.tracked_skus ?? "Unavailable"}</td>
+                        <td>{b.inventory_units ?? "Unavailable"}</td>
                         <td>₹{Number(b.attributed_revenue).toLocaleString("en-IN")}</td>
                       </tr>
                     ))}

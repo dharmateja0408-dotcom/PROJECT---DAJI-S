@@ -183,5 +183,5 @@ class OwnerBriefing(Base):
     pending_decisions_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     since_last_visit_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     data_quality_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    generated_by: Mapped[str] = mapped_column(String(40), nullable=False, default="system", server_default=text("'system'"))
+    generated_by: Mapped[str] = mapped_column(String(80), nullable=False, default="system", server_default=text("'system'"))
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

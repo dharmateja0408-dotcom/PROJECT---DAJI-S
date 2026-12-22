@@ -28,6 +28,8 @@ def read_advanced_forecast(
     business = db.get(Business, business_id)
     if business is None:
         raise HTTPException(status_code=404, detail="Business not found.")
+    if scope == "sku" and not sku or scope == "category" and not category:
+        raise HTTPException(status_code=422, detail="Select a SKU or category for this scope.")
     return get_advanced_forecast_report(
         db,
         business_id=business_id,

@@ -66,7 +66,9 @@ def _build_data_quality(
     missing_inventory = inventory["products_without_snapshot"]
     stale_inventory = readiness["stale_inventory_product_count"]
 
-    if catalogue_count == 0:
+    if inventory.get("inventory_safety", {}).get("status") == "unverified":
+        inventory_quality = _source_quality("unknown", [inventory["inventory_safety"]["reason"]])
+    elif catalogue_count == 0:
         inventory_quality = _source_quality(
             "no_catalogue",
             ["No products exist in the business catalogue."],
@@ -425,6 +427,7 @@ def build_decision_context(
             "top_products": sales_summary["top_products"],
         },
         "inventory": {
+            "inventory_safety": inventory_summary["inventory_safety"],
             "latest_snapshot_date": (
                 inventory_summary["latest_snapshot_date"]
             ),

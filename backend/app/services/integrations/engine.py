@@ -392,6 +392,7 @@ def ingest_webhook_payload(
             valid_rows=0,
             invalid_rows=0,
             imported_at=now,
+            source_file_deleted_at=now,
         )
         db.add(batch)
         db.flush()

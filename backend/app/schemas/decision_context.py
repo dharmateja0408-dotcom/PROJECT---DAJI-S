@@ -42,16 +42,17 @@ class DecisionSalesContextRead(BaseModel):
 
 
 class DecisionInventoryContextRead(BaseModel):
+    inventory_safety: dict[str, str]
     latest_snapshot_date: date | None
     oldest_snapshot_date: date | None
     product_count: int
     products_without_snapshot: int
-    total_units: Decimal
-    low_stock_count: int
-    out_of_stock_count: int
-    reorder_level_unset_count: int
-    total_inventory_value: Decimal
-    unvalued_product_count: int
+    total_units: Decimal | None
+    low_stock_count: int | None
+    out_of_stock_count: int | None
+    reorder_level_unset_count: int | None
+    total_inventory_value: Decimal | None
+    unvalued_product_count: int | None
     products_truncated: bool
     products: list[InventoryProductRead]
 

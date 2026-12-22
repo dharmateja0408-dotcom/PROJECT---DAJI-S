@@ -187,16 +187,17 @@ def test_build_context_uses_business_timezone_and_excludes_private_details(
     }
 
     inventory_summary = {
+        "inventory_safety": {"status": "unverified", "reason": "Inventory data not yet verified"},
         "latest_snapshot_date": date(2026, 12, 17),
         "oldest_snapshot_date": date(2026, 12, 17),
         "product_count": 1,
         "products_without_snapshot": 0,
-        "total_units": Decimal("100"),
-        "low_stock_count": 0,
-        "out_of_stock_count": 0,
-        "reorder_level_unset_count": 0,
-        "total_inventory_value": Decimal("5000.00"),
-        "unvalued_product_count": 0,
+        "total_units": None,
+        "low_stock_count": None,
+        "out_of_stock_count": None,
+        "reorder_level_unset_count": None,
+        "total_inventory_value": None,
+        "unvalued_product_count": None,
         "products_truncated": False,
         "products": [],
     }
@@ -394,7 +395,8 @@ def test_build_context_uses_business_timezone_and_excludes_private_details(
     )
 
     assert context["data_quality"]["customer"]["status"] == "partial"
-    assert context["data_quality"]["overall_status"] == "partial"
+    assert context["data_quality"]["inventory"]["status"] == "unknown"
+    assert context["data_quality"]["overall_status"] == "limited"
 
 
 @pytest.mark.parametrize(

@@ -116,11 +116,11 @@ def process_voice_query(
     }
 
 
-def list_voice_sessions(db: Session, *, business_id: uuid.UUID, limit: int = 30) -> list[VoiceSession]:
+def list_voice_sessions(db: Session, *, business_id: uuid.UUID, user_id: uuid.UUID, limit: int = 30) -> list[VoiceSession]:
     return list(
         db.execute(
             select(VoiceSession)
-            .where(VoiceSession.business_id == business_id)
+            .where(VoiceSession.business_id == business_id, VoiceSession.user_id == user_id)
             .order_by(desc(VoiceSession.created_at))
             .limit(min(max(limit, 1), 100))
         ).scalars().all()

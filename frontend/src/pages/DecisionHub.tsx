@@ -133,6 +133,8 @@ function RecommendationCard({
       const result = await getDecisionHistory(
         businessId,
         recommendation.recommendation_id,
+        lookbackDays,
+        horizonDays,
       );
       setHistory(result);
     } catch (requestError) {
@@ -532,7 +534,7 @@ export default function DecisionHub() {
   }
 
   return (
-    <main className="decision-hub">
+    <section className="decision-hub">
       <header className="decision-heading">
         <div>
           <span className="decision-eyebrow">
@@ -763,6 +765,6 @@ export default function DecisionHub() {
           <p>DAJIS did not return a recommendations response.</p>
         </section>
       ) : null}
-    </main>
+    </section>
   );
 }

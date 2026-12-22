@@ -1,7 +1,8 @@
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -9,6 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+    APP_ENV: Literal["development", "test", "production"] = "development"
 
     JWT_SECRET_KEY: str = Field(min_length=64)
     JWT_ALGORITHM: Literal["HS256"] = "HS256"
@@ -53,6 +55,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     SMTP_FROM_EMAIL: str | None = None
     SMTP_USE_TLS: bool = True
+    PUBLIC_APP_URL: str = "http://localhost:5173"
 
     # Optional external competitor discovery provider
     ENABLE_OSM_DISCOVERY: bool = True
@@ -68,6 +71,22 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_cookie_security(self):
+        url = urlsplit(self.PUBLIC_APP_URL)
+        if self.APP_ENV == "production":
+            if url.scheme != "https" or not url.hostname or url.username or url.password:
+                raise ValueError("Production PUBLIC_APP_URL must be a valid HTTPS URL.")
+            if not self.REFRESH_COOKIE_SECURE:
+                raise ValueError("Production REFRESH_COOKIE_SECURE must be true.")
+            if self.SMTP_HOST and not self.SMTP_USE_TLS:
+                raise ValueError("Production SMTP_USE_TLS must be true when SMTP is configured.")
+        elif not self.REFRESH_COOKIE_SECURE and (
+            url.scheme != "http" or url.hostname not in ("localhost", "127.0.0.1", "::1")
+        ):
+            raise ValueError("Insecure refresh cookies require a local HTTP PUBLIC_APP_URL.")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

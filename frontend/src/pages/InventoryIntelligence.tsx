@@ -1,3 +1,4 @@
+import InventoryObservations from "./InventoryObservations";
 import { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
 import {
@@ -198,6 +199,8 @@ export default function InventoryIntelligence() {
           <RefreshCw size={20} className="inventory-intel-spin" />
           Loading inventory analytics...
         </div>
+      ) : summary?.inventory_safety?.status === "unverified" ? (
+        <InventoryObservations reason={summary.inventory_safety.reason} observations={summary.observations} />
       ) : summary ? (
         <>
           <section className="inventory-intel-snapshot-strip">
@@ -223,7 +226,7 @@ export default function InventoryIntelligence() {
                   <Boxes size={19} />
                 </div>
               </div>
-              <strong>{quantity(summary.total_units)}</strong>
+              <strong>{summary.total_units == null ? "Unavailable" : quantity(summary.total_units)}</strong>
               <small>From latest snapshot per product</small>
             </article>
 
@@ -234,7 +237,7 @@ export default function InventoryIntelligence() {
                   <TrendingDown size={19} />
                 </div>
               </div>
-              <strong>{summary.low_stock_count.toLocaleString("en-IN")}</strong>
+              <strong>{summary.low_stock_count?.toLocaleString("en-IN") ?? "Unavailable"}</strong>
               <small>At or below the reorder level</small>
             </article>
 
@@ -246,7 +249,7 @@ export default function InventoryIntelligence() {
                 </div>
               </div>
               <strong>
-                {summary.out_of_stock_count.toLocaleString("en-IN")}
+                {summary.out_of_stock_count?.toLocaleString("en-IN") ?? "Unavailable"}
               </strong>
               <small>Products with zero available quantity</small>
             </article>
@@ -258,18 +261,18 @@ export default function InventoryIntelligence() {
                   <Package size={19} />
                 </div>
               </div>
-              <strong>{currency(summary.total_inventory_value)}</strong>
+              <strong>{summary.total_inventory_value == null ? "Unavailable" : currency(summary.total_inventory_value)}</strong>
               <small>
                 {summary.unvalued_product_count} products without cost data
               </small>
             </article>
           </section>
 
-          {(summary.products_without_snapshot > 0 ||
-            summary.reorder_level_unset_count > 0 ||
-            summary.unvalued_product_count > 0) && (
+          {((summary.products_without_snapshot ?? 0) > 0 ||
+            (summary.reorder_level_unset_count ?? 0) > 0 ||
+            (summary.unvalued_product_count ?? 0) > 0) && (
             <section className="inventory-intel-notices">
-              {summary.products_without_snapshot > 0 && (
+              {(summary.products_without_snapshot ?? 0) > 0 && (
                 <div className="inventory-intel-notice">
                   <AlertTriangle size={17} />
                   <div>
@@ -285,7 +288,7 @@ export default function InventoryIntelligence() {
                 </div>
               )}
 
-              {summary.reorder_level_unset_count > 0 && (
+              {(summary.reorder_level_unset_count ?? 0) > 0 && (
                 <div className="inventory-intel-notice">
                   <AlertTriangle size={17} />
                   <div>
@@ -301,7 +304,7 @@ export default function InventoryIntelligence() {
                 </div>
               )}
 
-              {summary.unvalued_product_count > 0 && (
+              {(summary.unvalued_product_count ?? 0) > 0 && (
                 <div className="inventory-intel-notice">
                   <AlertTriangle size={17} />
                   <div>

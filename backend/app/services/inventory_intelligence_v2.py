@@ -9,7 +9,7 @@ Never generates reorder quantities when historical demand evidence is missing.
 import math
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 
 from sqlalchemy import and_, desc, func, select
 from sqlalchemy.orm import Session
@@ -26,6 +26,9 @@ from app.db.models import (
 )
 
 
+from app.services.inventory_safety import inventory_observations, inventory_safety_status
+
+
 ZERO = Decimal("0")
 
 
@@ -35,6 +38,13 @@ def _q2(val: Decimal | float | int) -> Decimal:
 
 def _q3(val: Decimal | float | int) -> Decimal:
     return Decimal(str(val)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def order_quantity(quantity: Decimal, unit: str) -> Decimal:
+    quantity = max(ZERO, quantity)
+    if unit.strip().casefold() in {"each", "ea", "unit", "units", "piece", "pieces", "pc", "pcs", "box", "boxes"}:
+        return quantity.to_integral_value(rounding=ROUND_CEILING)
+    return _q3(quantity)
 
 
 def get_advanced_inventory_intelligence(
@@ -55,6 +65,28 @@ def get_advanced_inventory_intelligence(
     products = db.execute(
         select(Product).where(Product.business_id == business_id).order_by(Product.sku.asc())
     ).scalars().all()
+
+    safety = inventory_safety_status()
+    if safety["status"] != "verified":
+        # Never sum observations or infer availability from unlinked PO and
+        # reservation fields. Null distinguishes unknown from a measured zero.
+        unknown_fields = (
+            "tracked_sku_count", "total_units_on_hand", "total_available_units",
+            "total_reserved_units", "total_incoming_units", "total_inventory_value",
+            "unvalued_sku_count", "out_of_stock_count", "stockout_risk_count",
+            "overstock_count", "slow_moving_count", "dead_stock_count",
+            "near_expiry_count", "expired_count", "total_wastage_units",
+            "total_wastage_value", "recommended_replenishment_cost",
+            "average_inventory_turnover",
+        )
+        return {
+            "as_of_date": today.isoformat(), "lookback_days": lookback_days,
+            "data_quality": "unverified", "inventory_safety": safety,
+            "summary": {"catalogue_sku_count": len(products), **dict.fromkeys(unknown_fields)},
+            "items": [], "replenishment_plan": [], "expiry_risks": [],
+            "ageing_buckets": {}, "limitations": [safety["reason"]],
+            "observations": inventory_observations(db, business_id),
+        }
 
     if not products:
         return {
@@ -347,7 +379,7 @@ def get_advanced_inventory_intelligence(
             target_stock = Decimal(str(avg_daily_demand * target_cover_days)) + (safety_stock or ZERO)
             projected_stock = (available or ZERO) + incoming
             if projected_stock < (calculated_rop or ZERO) or on_hand == 0:
-                recommended_order_qty = _q3(max(ZERO, target_stock - projected_stock))
+                recommended_order_qty = order_quantity(target_stock - projected_stock, prod.unit)
                 replenish_eligible = recommended_order_qty > 0
                 if unit_cost is not None and replenish_eligible:
                     estimated_order_cost = _q2(recommended_order_qty * unit_cost)
@@ -357,6 +389,8 @@ def get_advanced_inventory_intelligence(
                     f"calculated reorder threshold ({calculated_rop}) based on {observed_sale_days} sale days "
                     f"(avg {avg_daily_demand:.2f} units/day, {lead_time}d lead time via {lead_time_source})."
                 )
+                if unit_cost is None and replenish_eligible:
+                    replenish_explanation += " Estimated cost is unavailable because unit cost is missing."
         elif on_hand is not None and on_hand == 0 and not has_demand_evidence:
             replenish_explanation = (
                 "Product is out of stock, but automated reorder quantity is withheld because "
@@ -366,6 +400,7 @@ def get_advanced_inventory_intelligence(
         item_record = {
             "sku": prod.sku,
             "product_name": prod.product_name,
+            "unit": prod.unit,
             "category": prod.category,
             "snapshot_date": snap.snapshot_date.isoformat() if snap else None,
             "quantity_on_hand": str(_q3(on_hand)) if on_hand is not None else None,
@@ -395,6 +430,7 @@ def get_advanced_inventory_intelligence(
             replenishment_plan.append({
                 "sku": prod.sku,
                 "product_name": prod.product_name,
+                "unit": prod.unit,
                 "current_quantity": str(_q3(on_hand or ZERO)),
                 "incoming_quantity": str(_q3(incoming)),
                 "expected_daily_demand": round(avg_daily_demand, 3),

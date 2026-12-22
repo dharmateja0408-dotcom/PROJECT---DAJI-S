@@ -38,7 +38,7 @@ export default function Register() {
         password,
       });
 
-      navigate("/onboarding");
+      navigate("/check-email", { state: { email: email.trim() } });
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const detail = err.response?.data?.detail;

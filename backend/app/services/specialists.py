@@ -18,6 +18,7 @@ from app.services.competitor_discovery import list_candidates, list_competitor_c
 from app.services.customer_intelligence_v2 import get_customer_intelligence_v2
 from app.services.inventory_intelligence_v2 import get_advanced_inventory_intelligence
 from app.services.pricing_intelligence import get_pricing_intelligence
+from app.services.reporting_window import completed_day_window
 from app.services.sales_analytics import get_sales_summary
 
 
@@ -33,9 +34,9 @@ class SpecialistSpec:
 def _run_sales(db: Session, business_id: uuid.UUID, business: Business, context: dict[str, Any]) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     summary = get_sales_summary(db, business_id=business_id, business_timezone=business.timezone)
-    d7 = now - timedelta(days=7)
-    d14 = now - timedelta(days=14)
-    rev_7 = float(db.execute(select(func.coalesce(func.sum(SalesLineItem.net_amount), 0)).where(SalesLineItem.business_id == business_id, SalesLineItem.transaction_date >= d7)).scalar_one() or 0)
+    d7, end = completed_day_window(business.timezone, 7, now)
+    d14, _ = completed_day_window(business.timezone, 14, now)
+    rev_7 = float(db.execute(select(func.coalesce(func.sum(SalesLineItem.net_amount), 0)).where(SalesLineItem.business_id == business_id, SalesLineItem.transaction_date >= d7, SalesLineItem.transaction_date < end)).scalar_one() or 0)
     rev_prev_7 = float(db.execute(select(func.coalesce(func.sum(SalesLineItem.net_amount), 0)).where(SalesLineItem.business_id == business_id, SalesLineItem.transaction_date >= d14, SalesLineItem.transaction_date < d7)).scalar_one() or 0)
     wow_pct = round((rev_7 - rev_prev_7) * 100.0 / rev_prev_7, 2) if rev_prev_7 > 0 else None
     top_names = [p["product_name"] for p in summary["top_products"][:3]]
@@ -62,6 +63,13 @@ def _run_sales(db: Session, business_id: uuid.UUID, business: Business, context:
 def _run_inventory(db: Session, business_id: uuid.UUID, business: Business, context: dict[str, Any]) -> dict[str, Any]:
     inv = get_advanced_inventory_intelligence(db, business_id=business_id)
     s = inv["summary"]
+    if inv["inventory_safety"]["status"] != "verified":
+        return {
+            "summary": inv["inventory_safety"]["reason"],
+            "metrics": s, "replenishment_count": 0,
+            "evidence": [{"source": "inventory_snapshots", "data_quality": "unverified"}],
+            "limitations": inv["limitations"], "flags": [],
+        }
     finding = (
         f"{s['tracked_sku_count']}/{s['catalogue_sku_count']} SKUs tracked (value ₹{float(s['total_inventory_value']):,.2f}). "
         f"Out of stock: {s['out_of_stock_count']}, stockout risk: {s['stockout_risk_count']}, "
@@ -88,8 +96,8 @@ def _run_predictive(db: Session, business_id: uuid.UUID, business: Business, con
     fc = get_advanced_forecast_report(db, business_id=business_id, business_timezone=business.timezone, horizon_days=14)
     if fc["status"] != "ok":
         return {
-            "summary": f"Forecasting blocked: insufficient historical data ({fc['history_days']} days available, minimum {fc['minimum_required_days']} required).",
-            "metrics": {"status": "insufficient_data", "history_days": fc["history_days"]},
+            "summary": "Forecasting is blocked until the required sales coverage and history are available.",
+            "metrics": {"status": "insufficient_data", "history_days": fc.get("history_days")},
             "evidence": [{"source": "sales_line_items", "status": "insufficient_data"}],
             "limitations": fc["limitations"],
             "flags": ["forecast_insufficient_data"],
@@ -187,8 +195,7 @@ def _run_financial(db: Session, business_id: uuid.UUID, business: Business, cont
     isum = inv["summary"]
     finding = (
         f"Covered gross profit (30d): ₹{float(s['total_gross_profit_covered']):,.2f} on ₹{float(s['total_revenue_period']):,.2f} revenue. "
-        f"Discounts: ₹{float(s['total_discounts_period']):,.2f}, recorded wastage value: ₹{float(isum['total_wastage_value']):,.2f}, "
-        f"inventory capital tied up: ₹{float(isum['total_inventory_value']):,.2f}."
+        f"Discounts: ₹{float(s['total_discounts_period']):,.2f}. Inventory valuation and wastage are unverified."
     )
     return {
         "summary": finding,
@@ -202,7 +209,7 @@ def _run_financial(db: Session, business_id: uuid.UUID, business: Business, cont
         },
         "evidence": [{"source": "sales+products+inventory", "note": "Operating expenses excluded (not imported)"}],
         "limitations": ["Net profit requires operating expense data (rent, staff, utilities), which is not currently tracked."],
-        "flags": ["wastage_impact"] if float(isum["total_wastage_value"]) > 0 else [],
+        "flags": [],
     }
 
 
@@ -253,7 +260,9 @@ def _run_advisory(db: Session, business_id: uuid.UUID, business: Business, conte
                 priorities.append({"priority": "low", "module": key, "action": "Import missing cost prices, inventory snapshots, or sales history to strengthen insights."})
 
     if not priorities:
-        priorities.append({"priority": "info", "module": "advisory", "action": "Continue monitoring daily briefings; no critical cross-module anomalies triggered."})
+        priorities.append({"priority": "low", "module": "advisory", "action": "Continue monitoring daily briefings; no cross-module anomalies triggered."})
+    priorities = list({(p["priority"], p["action"]): p for p in priorities}.values())
+    priorities.sort(key=lambda p: {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(p["priority"], 4))
 
     return {
         "summary": f"Synthesized {len(priorities)} prioritized action(s) from {len(upstream)} specialist module(s).",

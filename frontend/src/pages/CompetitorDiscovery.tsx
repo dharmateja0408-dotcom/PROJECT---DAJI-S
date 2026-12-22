@@ -230,7 +230,7 @@ export default function CompetitorDiscovery() {
           )}
         </div>
       ) : (
-        <div className="v2-grid-2">
+        <div className="v2-list" style={{ gap: 16 }}>
           <form className="v2-card" onSubmit={handleCreateMatch}>
             <h3 className="v2-card-title">Record Competitor Product Match</h3>
             <p className="v2-card-sub">Automatically classifies exact / high-confidence / low-confidence / unmatched using GTIN/EAN/SKU/brand/size.</p>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import BackendStatus from "./components/BackendStatus";
 import { useAuth } from "./auth/AuthContext";
 import { getAlerts } from "./lib/dajisV2";
@@ -34,7 +34,6 @@ import {
   Bell,
   Brain,
   Building2,
-  Compass,
   Database,
   FileText,
   Globe,
@@ -44,7 +43,6 @@ import {
   Menu,
   MessageSquare,
   Mic,
-  Network,
   Package,
   Plug,
   Settings,
@@ -60,61 +58,83 @@ import "./App.css";
 import "./pages/DajisV2.css";
 
 const navigation = [
-  {
-    heading: "WORKSPACE",
-    items: [
-      { name: "Overview", icon: LayoutDashboard },
-      { name: "Owner Briefings", icon: Sparkles },
-      { name: "Sales Intelligence", icon: ShoppingCart },
-      { name: "Inventory Intelligence", icon: Package },
-      { name: "Inventory 2.0", icon: Package },
-      { name: "Customer Intelligence", icon: Users },
-      { name: "Customer 2.0 (RFM)", icon: Users },
-    ],
-  },
-  {
-    heading: "INTELLIGENCE",
-    items: [
-      { name: "Predictive Intelligence", icon: Brain },
-      { name: "Advanced Forecasting", icon: Brain },
-      { name: "Pricing Intelligence", icon: Tag },
-      { name: "Market Intelligence", icon: Globe },
-      { name: "Competitor Discovery", icon: Compass },
-      { name: "Sentiment Analysis", icon: MessageSquare },
-      { name: "Recommendations", icon: Lightbulb },
-    ],
-  },
-  {
-    heading: "AI & PROACTIVE",
-    items: [
-      { name: "AI Business Advisor", icon: Activity },
-      { name: "Multi-Intelligence", icon: Network },
-      { name: "Voice Companion", icon: Mic },
-      { name: "Alerts & Notifications", icon: Bell },
-      { name: "Proactive Monitoring", icon: Activity },
-    ],
-  },
-  {
-    heading: "DATA & PLATFORM",
-    items: [
-      { name: "Data Integrations", icon: Plug },
-      { name: "Data Imports", icon: Database },
-      { name: "Data Quality", icon: ShieldCheck },
-      { name: "Reports", icon: FileText },
-      { name: "Organization & Stores", icon: Building2 },
-      { name: "Settings & Security", icon: Settings },
-    ],
-  },
+  { heading: "WORKSPACE", items: [{ name: "Overview", icon: LayoutDashboard }] },
+  { heading: "BUSINESS INTELLIGENCE", items: [
+    { name: "Sales Intelligence", icon: ShoppingCart },
+    { name: "Inventory Intelligence", icon: Package },
+    { name: "Customer Intelligence", icon: Users },
+    { name: "Predictive Intelligence & Forecasting", icon: Brain },
+    { name: "Pricing Intelligence", icon: Tag },
+    { name: "Market & Competitor Intelligence", icon: Globe },
+    { name: "Sentiment Analysis", icon: MessageSquare },
+    { name: "Recommendations", icon: Lightbulb },
+  ] },
+  { heading: "DAJIS ASSISTANT", items: [{ name: "DAJIS Chat", icon: Sparkles }] },
+  { heading: "PROACTIVE BUSINESS", items: [{ name: "Proactive Business Center", icon: Activity }] },
+  { heading: "DATA & PLATFORM", items: [
+    { name: "Data Integrations", icon: Plug }, { name: "Data Imports", icon: Database },
+    { name: "Data Quality", icon: ShieldCheck }, { name: "Reports", icon: FileText },
+    { name: "Organization & Stores", icon: Building2 }, { name: "Settings & Security", icon: Settings },
+  ] },
 ];
+
+const pages: Record<string, [string, React.ComponentType<{ onCountChange?: (count: number) => void }> ][]> = {
+  "Overview": [["Overview", Overview]],
+  "Sales Intelligence": [["Sales Intelligence", SalesIntelligence]],
+  "Inventory Intelligence": [["Inventory Intelligence", InventoryIntelligence], ["Advanced Inventory", AdvancedInventoryPanel]],
+  "Customer Intelligence": [["Customer Intelligence", CustomerIntelligence], ["RFM & Segments", CustomerIntelligenceV2Panel]],
+  "Predictive Intelligence & Forecasting": [["Predictive Intelligence", PredictiveIntelligence], ["Advanced Forecasting", AdvancedForecastingPanel]],
+  "Pricing Intelligence": [["Pricing Intelligence", PricingIntelligence]],
+  "Market & Competitor Intelligence": [["Market Intelligence", MarketIntelligence], ["Competitor Discovery", CompetitorDiscovery]],
+  "Sentiment Analysis": [["Sentiment Analysis", SentimentAnalysis]],
+  "Recommendations": [["Recommendations", DecisionHub]],
+  "DAJIS Chat": [["Chat", Assistant], ["Multi-Intelligence", CollaborationHub], ["Voice Companion", VoiceCompanion]],
+  "Proactive Business Center": [["Owner Briefings", BriefingsAndMonitoring], ["Alerts", AlertsCenter]],
+  "Data Integrations": [["Data Integrations", DataIntegrations]],
+  "Data Imports": [["Data Imports", Imports]],
+  "Data Quality": [["Data Quality", DataQualityHub]],
+  "Reports": [["Reports", Reports]],
+  "Organization & Stores": [["Organization & Stores", OrganizationStores]],
+  "Settings & Security": [["Team & Security", TeamManagement]],
+};
+const aliases: Record<string, [string, number]> = {
+  "inventory-2.0": ["Inventory Intelligence", 1],
+  "inventory-2-0": ["Inventory Intelligence", 1],
+  "customer-2.0-(rfm)": ["Customer Intelligence", 1],
+  "customer-2-0-rfm": ["Customer Intelligence", 1],
+  "predictive-intelligence": ["Predictive Intelligence & Forecasting", 0],
+  "advanced-forecasting": ["Predictive Intelligence & Forecasting", 1],
+  "market-intelligence": ["Market & Competitor Intelligence", 0],
+  "competitor-discovery": ["Market & Competitor Intelligence", 1],
+  "ai-business-advisor": ["DAJIS Chat", 0], "multi-intelligence": ["DAJIS Chat", 1],
+  "voice-companion": ["DAJIS Chat", 2],
+  "owner-briefings": ["Proactive Business Center", 0],
+  "proactive-monitoring": ["Proactive Business Center", 0],
+  "alerts-notifications": ["Proactive Business Center", 1],
+};
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function App() {
   const { activeBusiness, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const businessName = activeBusiness?.name ?? "Your business";
   const businessId = activeBusiness?.id;
 
-  const [activePage, setActivePage] = useState("Overview");
+  const segment = location.pathname.split("/")[2] || "overview";
+  const alias = aliases[segment];
+  const activePage = alias?.[0] ?? Object.keys(pages).find(name => slug(name) === segment) ?? "Overview";
+  const tabs = pages[activePage];
+  const requestedTab = Number(new URLSearchParams(location.search).get("tab") || 0);
+  const tab = alias?.[1] ?? (Number.isInteger(requestedTab) && requestedTab >= 0 && requestedTab < tabs.length ? requestedTab : 0);
+  const setActivePage = (name: string, index = 0) => {
+    navigate(`/dashboard/${slug(name)}${index ? `?tab=${index}` : ""}`);
+  };
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    if (alias) navigate(`/dashboard/${slug(activePage)}${tab ? `?tab=${tab}` : ""}`, { replace: true });
+  }, [location.pathname, location.search, activePage, tab, alias, navigate]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [openAlertCount, setOpenAlertCount] = useState(0);
 
@@ -136,59 +156,14 @@ function App() {
   }
 
   function renderPage() {
-    switch (activePage) {
-      case "Overview":
-        return <Overview />;
-      case "Owner Briefings":
-      case "Proactive Monitoring":
-        return <BriefingsAndMonitoring />;
-      case "Sales Intelligence":
-        return <SalesIntelligence />;
-      case "Inventory Intelligence":
-        return <InventoryIntelligence />;
-      case "Inventory 2.0":
-        return <AdvancedInventoryPanel />;
-      case "Customer Intelligence":
-        return <CustomerIntelligence />;
-      case "Customer 2.0 (RFM)":
-        return <CustomerIntelligenceV2Panel />;
-      case "Predictive Intelligence":
-        return <PredictiveIntelligence />;
-      case "Advanced Forecasting":
-        return <AdvancedForecastingPanel />;
-      case "Pricing Intelligence":
-        return <PricingIntelligence />;
-      case "Market Intelligence":
-        return <MarketIntelligence />;
-      case "Competitor Discovery":
-        return <CompetitorDiscovery />;
-      case "Sentiment Analysis":
-        return <SentimentAnalysis />;
-      case "Recommendations":
-        return <DecisionHub />;
-      case "AI Business Advisor":
-        return <Assistant />;
-      case "Multi-Intelligence":
-        return <CollaborationHub />;
-      case "Voice Companion":
-        return <VoiceCompanion />;
-      case "Alerts & Notifications":
-        return <AlertsCenter onCountChange={setOpenAlertCount} />;
-      case "Data Integrations":
-        return <DataIntegrations />;
-      case "Data Imports":
-        return <Imports />;
-      case "Data Quality":
-        return <DataQualityHub />;
-      case "Reports":
-        return <Reports />;
-      case "Organization & Stores":
-        return <OrganizationStores />;
-      case "Settings & Security":
-        return <TeamManagement />;
-      default:
-        return <Overview />;
-    }
+    const Page = tabs[tab][1];
+    return <>
+      {tabs.length > 1 && <nav className="v2-tabs" aria-label={activePage}>
+        {tabs.map(([label], index) => <button key={label} className={`v2-tab ${tab === index ? "active" : ""}`}
+          aria-current={tab === index ? "page" : undefined} onClick={() => setActivePage(activePage, index)}>{label}</button>)}
+      </nav>}
+      <Page key={`${businessId}-${activePage}-${tab}`} onCountChange={setOpenAlertCount} />
+    </>;
   }
 
   return (
@@ -237,7 +212,7 @@ function App() {
 
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const isAlerts = item.name === "Alerts & Notifications";
+                const isAlerts = item.name === "Proactive Business Center";
 
                 return (
                   <button
@@ -304,7 +279,7 @@ function App() {
               type="button"
               className="v2-btn"
               style={{ padding: "6px 11px", fontSize: 11 }}
-              onClick={() => setActivePage("Voice Companion")}
+              onClick={() => setActivePage("DAJIS Chat", 2)}
               title="Open Multilingual Voice Companion"
             >
               <Mic size={14} /> Voice
@@ -314,7 +289,7 @@ function App() {
               type="button"
               className="v2-btn"
               style={{ padding: "6px 11px", fontSize: 11, position: "relative" }}
-              onClick={() => setActivePage("Alerts & Notifications")}
+              onClick={() => setActivePage("Proactive Business Center", 1)}
               title="Smart Alerts & Notifications"
             >
               <Bell size={14} /> Alerts{openAlertCount > 0 ? ` (${openAlertCount})` : ""}

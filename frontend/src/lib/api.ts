@@ -7,7 +7,7 @@ export const api = axios.create({
 });
 
 let accessToken: string | null = null;
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<TokenResponse> | null = null;
 
 type RetryConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
@@ -15,6 +15,29 @@ type RetryConfig = InternalAxiosRequestConfig & {
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
+}
+
+// Serialize cookie rotation across tabs, including startup restoration.
+export function refreshAccessToken(): Promise<TokenResponse> {
+  if (!refreshPromise) {
+    if (!navigator.locks) {
+      return Promise.reject(new Error("Secure browser session coordination is unavailable. Sign in again."));
+    }
+    refreshPromise = navigator.locks.request("dajis-refresh-session", async () => {
+      const response = await api.post<TokenResponse>("/auth/refresh");
+      setAccessToken(response.data.access_token);
+      return response.data;
+    }).finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
+// Browsers cannot set Authorization on WebSocket handshakes.
+export function openCollaborationSocket(businessId: string, runId: string): WebSocket {
+  if (!accessToken) throw new Error("Sign in before opening a collaboration stream.");
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const path = `/api/v1/businesses/${encodeURIComponent(businessId)}/collaboration/runs/${encodeURIComponent(runId)}/ws`;
+  return new WebSocket(`${protocol}//${window.location.host}${path}`, ["dajis", `bearer.${accessToken}`]);
 }
 
 api.interceptors.request.use((config) => {
@@ -77,10 +100,7 @@ api.interceptors.response.use(
     const url = originalRequest.url ?? "";
 
     const excludedEndpoints = [
-      "/auth/login",
-      "/auth/register",
-      "/auth/refresh",
-      "/auth/logout",
+      "/auth/",
     ];
 
     if (excludedEndpoints.some((endpoint) => url.includes(endpoint))) {
@@ -89,24 +109,9 @@ api.interceptors.response.use(
 
     originalRequest._retry = true;
 
-    if (!refreshPromise) {
-      refreshPromise = api
-        .post<TokenResponse>("/auth/refresh")
-        .then((response) => {
-          const newToken = response.data.access_token;
-          setAccessToken(newToken);
-          return newToken;
-        })
-        .catch(() => {
-          setAccessToken(null);
-          return null;
-        })
-        .finally(() => {
-          refreshPromise = null;
-        });
-    }
-
-    const newToken = await refreshPromise;
+    const newToken = await refreshAccessToken()
+      .then(response => response.access_token)
+      .catch(() => { setAccessToken(null); return null; });
 
     if (!newToken) {
       return Promise.reject(error);
@@ -117,3 +122,23 @@ api.interceptors.response.use(
     return api.request(originalRequest);
   }
 );
+
+// Fetch a same-origin authenticated response without buffering its streaming body.
+export async function authenticatedStream(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+  const send = () => fetch(`/api/v1${path}`, {
+    method: "POST", credentials: "same-origin", signal,
+    headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  let response = await send();
+  if (response.status === 401 && !signal.aborted) {
+    await refreshAccessToken();
+    response = await send();
+  }
+  if (!response.ok) throw new Error(response.status === 429
+    ? "AI request limit reached. Please wait before retrying."
+    : response.status === 401 || response.status === 403 || response.status === 404
+      ? "Your voice session is no longer authorized. Sign in again."
+      : "The voice response could not be started.");
+  return response;
+}
