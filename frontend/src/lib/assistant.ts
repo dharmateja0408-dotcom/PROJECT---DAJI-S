@@ -1,4 +1,5 @@
-import { api } from "./api";
+import { api, authenticatedStream } from "./api";
+import { readVoiceEvents } from "./voiceStream";
 
 export interface AssistantConversation {
   id: string;
@@ -65,4 +66,15 @@ export async function sendAssistantMessage(
     { timeout: 240_000 }
   );
   return response.data;
+}
+
+export async function* streamAssistantMessage(
+  businessId: string, conversationId: string, content: string, signal: AbortSignal, locale = "en-IN",
+): AsyncGenerator<{ type: string; text?: string; message?: string }> {
+  const response = await authenticatedStream(
+    `/businesses/${encodeURIComponent(businessId)}/assistant/conversations/${encodeURIComponent(conversationId)}/messages/stream`,
+    { content, locale }, signal,
+  );
+  if (!response.body) throw new Error("Streaming responses are unavailable in this browser.");
+  yield* readVoiceEvents(response.body);
 }

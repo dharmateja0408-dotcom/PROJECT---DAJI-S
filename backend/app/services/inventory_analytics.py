@@ -4,6 +4,7 @@ from sqlalchemy import and_, case, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import InventorySnapshot, Product
+from app.services.inventory_safety import inventory_observations, inventory_safety_status
 
 
 ZERO = Decimal("0.000")
@@ -21,6 +22,32 @@ def get_inventory_summary(
     Snapshot values take precedence over product-catalog defaults.
     Historical snapshots are never added together.
     """
+
+    # Existing snapshots cannot establish current stock. Keep metadata and
+    # observations available without deriving stock or reorder signals.
+    safety = inventory_safety_status()
+    if safety["status"] != "verified":
+        dates = db.execute(select(
+            func.min(InventorySnapshot.snapshot_date),
+            func.max(InventorySnapshot.snapshot_date),
+            func.count(func.distinct(InventorySnapshot.sku)),
+        ).where(InventorySnapshot.business_id == business_id)).one()
+        has_inventory = select(InventorySnapshot.id).where(
+            InventorySnapshot.business_id == Product.business_id,
+            InventorySnapshot.sku == Product.sku,
+        ).exists()
+        missing = db.scalar(select(func.count(Product.id)).where(
+            Product.business_id == business_id, ~has_inventory,
+        ))
+        return {
+            "business_id": business_id, "inventory_safety": safety,
+            "latest_snapshot_date": dates[1], "oldest_snapshot_date": dates[0],
+            "product_count": dates[2], "products_without_snapshot": missing,
+            "total_units": None, "low_stock_count": None, "out_of_stock_count": None,
+            "reorder_level_unset_count": None, "total_inventory_value": None,
+            "unvalued_product_count": None, "products_truncated": False, "products": [],
+            "observations": inventory_observations(db, business_id),
+        }
 
     ranked_snapshots = (
         select(

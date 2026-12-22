@@ -149,6 +149,8 @@ def _validate_rule(context, item):
     zone = ZoneInfo(context["period"]["timezone"])
     business_today = context["generated_at"].astimezone(zone).date()
 
+    if rule_id in ("INV-001", "INV-002", "INV-003") and context["inventory"].get("inventory_safety", {}).get("status") == "unverified":
+        return False
     if rule_id in ("INV-001", "INV-002"):
         return _validate_inventory(context, item, rule_id)
 

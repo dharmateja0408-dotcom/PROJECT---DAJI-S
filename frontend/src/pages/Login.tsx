@@ -84,6 +84,7 @@ export default function Login() {
         <p className="auth-footer">
           Don't have an account? <Link to="/register">Create account</Link>
         </p>
+        <p className="auth-footer"><Link to="/forgot-password">Forgot password?</Link> · <Link to="/check-email">Resend verification</Link></p>
       </div>
     </div>
   );

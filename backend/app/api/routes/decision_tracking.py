@@ -153,6 +153,8 @@ def set_recommendation_status(
 def read_recommendation_history(
     business_id: uuid.UUID,
     recommendation_id: str,
+    lookback_days: int = Query(default=90, ge=28, le=365),
+    horizon_days: int = Query(default=7, ge=1, le=28),
     membership: BusinessMembership = Depends(
         require_business_roles(
             "owner", "manager", "analyst", "viewer"
@@ -167,6 +169,12 @@ def read_recommendation_history(
     )
 
     if result is None:
+        business = db.get(Business, business_id)
+        if business and _current_recommendation(
+            db, business, recommendation_id, lookback_days=lookback_days, horizon_days=horizon_days,
+        ):
+            return {"business_id": business_id, "recommendation_id": recommendation_id,
+                    "current_status": "pending", "events": []}
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recommendation history not found.",

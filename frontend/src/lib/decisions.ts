@@ -139,9 +139,12 @@ export async function updateDecisionStatus(
 export async function getDecisionHistory(
   businessId: string,
   recommendationId: string,
+  lookbackDays = 90,
+  horizonDays = 7,
 ): Promise<DecisionStatusHistoryResponse> {
   const response = await api.get<DecisionStatusHistoryResponse>(
     `/businesses/${businessId}/decisions/recommendations/${encodeURIComponent(recommendationId)}/history`,
+    { params: { lookback_days: lookbackDays, horizon_days: horizonDays } },
   );
 
   return response.data;

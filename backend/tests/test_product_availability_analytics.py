@@ -1,3 +1,4 @@
+from conftest import register_verified
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -38,7 +39,7 @@ def availability_context():
         email = f"availability-analytics-{uuid.uuid4().hex}@example.com"
         password = "SecurePassword123!"
 
-        registration = client.post(
+        registration = register_verified(client,
             "/api/v1/auth/register",
             json={
                 "email": email,

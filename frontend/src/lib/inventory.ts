@@ -21,18 +21,32 @@ export interface InventoryProduct {
   stock_status: StockStatus;
 }
 
+export interface InventoryObservation {
+  id: string;
+  source: "business" | "store";
+  sku: string;
+  snapshot_date: string;
+  recorded_at: string;
+  store_id: string | null;
+  batch_number: string | null;
+  lot_number: string | null;
+  quantity_on_hand: string | null;
+}
+
 export interface InventorySummary {
+  inventory_safety: { status: string; reason: string };
+  observations: InventoryObservation[];
   business_id: string;
   latest_snapshot_date: string | null;
   oldest_snapshot_date: string | null;
   product_count: number;
   products_without_snapshot: number;
-  total_units: string;
-  low_stock_count: number;
-  out_of_stock_count: number;
-  reorder_level_unset_count: number;
-  total_inventory_value: string;
-  unvalued_product_count: number;
+  total_units: string | null;
+  low_stock_count: number | null;
+  out_of_stock_count: number | null;
+  reorder_level_unset_count: number | null;
+  total_inventory_value: string | null;
+  unvalued_product_count: number | null;
   products_truncated: boolean;
   products: InventoryProduct[];
 }

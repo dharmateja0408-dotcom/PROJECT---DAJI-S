@@ -266,7 +266,7 @@ def generate_decision_recommendations(context: dict) -> dict:
     stale_count = _as_int(
         readiness.get("stale_inventory_product_count")
     )
-    if stale_count:
+    if inventory.get("inventory_safety", {}).get("status") != "unverified" and stale_count:
         recommendations.append(
             _recommendation(
                 business_id=business_id,

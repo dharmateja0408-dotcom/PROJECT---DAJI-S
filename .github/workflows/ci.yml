@@ -17,18 +17,18 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: dajis_test
+          POSTGRES_DB: dajis_v2_test
           POSTGRES_USER: dajis_user
           POSTGRES_PASSWORD: ci_test_password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U dajis_user -d dajis_test"
+          --health-cmd "pg_isready -U dajis_user -d dajis_v2_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql+psycopg://dajis_user:ci_test_password@localhost:5432/dajis_test
+      DATABASE_URL: postgresql+psycopg://dajis_user:ci_test_password@localhost:5432/dajis_v2_test
       JWT_SECRET_KEY: ci-test-secret-key-ci-test-secret-key-ci-test-secret-key-1234567890
       JWT_ALGORITHM: HS256
       JWT_ISSUER: dajis-api

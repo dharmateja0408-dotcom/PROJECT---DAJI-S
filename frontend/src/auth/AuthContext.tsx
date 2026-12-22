@@ -8,6 +8,7 @@ import {
 
 import {
   api,
+  refreshAccessToken,
   setAccessToken,
   type User,
   type Business,
@@ -57,8 +58,8 @@ function restoreInitialSession(): Promise<RestoredSession | null> {
   if (!initialSessionPromise) {
     initialSessionPromise = (async () => {
       try {
-        const tokenResponse = await api.post<TokenResponse>("/auth/refresh");
-        const token = tokenResponse.data.access_token;
+        const tokenResponse = await refreshAccessToken();
+        const token = tokenResponse.access_token;
 
         setAccessToken(token);
 
@@ -173,11 +174,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string;
   }): Promise<void> {
     await api.post("/auth/register", data);
-
-    await signIn({
-      email: data.email,
-      password: data.password,
-    });
   }
 
   async function createBusiness(data: {

@@ -188,6 +188,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 0 36px;
   background: #10141d;
   border-bottom: 1px solid #252b36;
@@ -197,17 +198,18 @@
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
   color: #818b9a;
   font-size: 12px;
-}
-
-.breadcrumb-divider {
-  color: #47505e;
+  overflow: hidden;
 }
 
 .breadcrumb strong {
   color: #e9ebf0;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-actions {
@@ -650,11 +652,13 @@
 @media (max-width: 700px) {
   .sidebar {
     transform: translateX(-100%);
+    visibility: hidden;
     transition: transform 180ms ease;
   }
 
   .sidebar.sidebar-open {
     transform: translateX(0);
+    visibility: visible;
   }
 
   .sidebar-backdrop {

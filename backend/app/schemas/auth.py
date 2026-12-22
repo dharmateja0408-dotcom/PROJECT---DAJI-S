@@ -32,6 +32,18 @@ class UserLogin(BaseModel):
     password: Annotated[str, Field(min_length=1, max_length=128)]
 
 
+class EmailRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailTokenRequest(BaseModel):
+    token: Annotated[str, Field(min_length=20, max_length=128)]
+
+
+class PasswordResetRequest(EmailTokenRequest):
+    password: Annotated[str, Field(min_length=12, max_length=128)]
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

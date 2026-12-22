@@ -7,7 +7,7 @@ import jwt
 from app.core.config import settings
 
 
-def create_access_token(subject: str) -> tuple[str, int]:
+def create_access_token(subject: str, session_id: str) -> tuple[str, int]:
     now = datetime.now(UTC)
     expires_at = now + timedelta(
         minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
@@ -15,6 +15,7 @@ def create_access_token(subject: str) -> tuple[str, int]:
 
     payload = {
         "sub": subject,
+        "sid": session_id,
         "iat": now,
         "exp": expires_at,
         "iss": settings.JWT_ISSUER,
@@ -44,6 +45,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
         options={
             "require": [
                 "sub",
+                "sid",
                 "iat",
                 "exp",
                 "iss",

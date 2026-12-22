@@ -300,10 +300,10 @@ export default function Overview() {
             </div>
           </div>
           <div className="metric-value">
-            {inventory.low_stock_count.toLocaleString("en-IN")}
+            {inventory.low_stock_count?.toLocaleString("en-IN") ?? "Unavailable"}
           </div>
           <div className="metric-change">
-            <span>At or below the reorder level</span>
+            <span>Inventory data not yet verified</span>
           </div>
         </article>
       </section>
@@ -550,8 +550,7 @@ export default function Overview() {
 
       <p className="overview-footnote">
         Sales figures represent recorded imported transactions, not
-        independently verified POS completeness. Inventory is based on
-        the latest available snapshot, not a live stock feed. Profit and
+        independently verified POS completeness. Inventory quantities require verified source reconciliation. Profit and
         growth percentages are not estimated without sufficient supporting
         historical data.
         {inventory.latest_snapshot_date
