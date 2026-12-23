@@ -402,6 +402,13 @@ The core application can start without Ollama, but features depending on local m
 
 ## 9. Installation and Quick Start
 
+Install the following before starting:
+
+- Python 3.12
+- Node.js 24 or newer and npm
+- Docker Desktop or Docker Engine with Docker Compose
+- A running Docker daemon
+
 ### Step 1: Install Prerequisites
 
 Verify the installed tools:
