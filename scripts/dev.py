@@ -13,9 +13,12 @@ import socket
 import subprocess
 import sys
 import time
+import webbrowser
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, unquote
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from local_config import persist_configuration, config_directory
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +64,8 @@ def set_env(lines: list[str], key: str, value: str) -> None:
 def existing_compose_database_port() -> int | None:
     """Find this Compose project's currently published database port."""
     result = subprocess.run(
-        ["docker", "compose", "ps", "-q", "postgres"],
+        compose_command("ps", "-q", "postgres"),
+        cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
@@ -70,7 +74,8 @@ def existing_compose_database_port() -> int | None:
         return None
 
     result = subprocess.run(
-        ["docker", "compose", "port", "postgres", "5432"],
+        compose_command("port", "postgres", "5432"),
+        cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
@@ -100,61 +105,66 @@ def choose_postgres_port(preferred_port: int) -> int:
     fail("No available PostgreSQL port found.")
 
 
-def prepare_environment() -> dict[str, str]:
-    if not ENV_FILE.exists():
-        if not ENV_EXAMPLE.exists():
-            fail("Missing root .env.example file.")
-        shutil.copyfile(ENV_EXAMPLE, ENV_FILE)
-        print("Created local .env file.")
+def compose_command(*args: str) -> list[str]:
+    return ["docker", "compose", "--project-directory", str(ROOT), "--env-file",
+            str(config_directory() / "local.env"), "-p", "dajis-v2", *args]
 
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
-    values = read_env(lines)
 
-    db_name = values.get("POSTGRES_DB") or "dajis"
-    db_user = values.get("POSTGRES_USER") or "dajis_user"
-    password = values.get("POSTGRES_PASSWORD", "")
+def usable_config_value(value: str | None) -> str | None:
+    if not value:
+        return None
+    cleaned = value.strip()
+    folded = cleaned.casefold()
+    if folded.startswith("replace-with") or folded == "your-gmail-address@gmail.com":
+        return None
+    return cleaned
 
-    if not password or "replace-with" in password.lower():
-        password = secrets.token_urlsafe(32)
-        set_env(lines, "POSTGRES_PASSWORD", password)
 
-    jwt_secret = values.get("JWT_SECRET_KEY", "")
-    if not jwt_secret or "replace-with" in jwt_secret.lower():
-        jwt_secret = secrets.token_hex(32)
-        set_env(lines, "JWT_SECRET_KEY", jwt_secret)
-    elif len(jwt_secret) < 64:
-        fail("JWT_SECRET_KEY must contain at least 64 characters.")
-
-    try:
-        preferred_port = int(values.get("POSTGRES_PORT", "5433"))
-    except ValueError:
-        fail("POSTGRES_PORT must be a valid integer.")
-
-    if not 1024 <= preferred_port <= 65535:
-        fail("POSTGRES_PORT must be between 1024 and 65535.")
-
-    postgres_port = choose_postgres_port(preferred_port)
-    set_env(lines, "POSTGRES_PORT", str(postgres_port))
-
-    database_url = (
-        "postgresql+psycopg://"
-        f"{quote(db_user, safe='')}:{quote(password, safe='')}"
-        f"@127.0.0.1:{postgres_port}/{quote(db_name, safe='')}"
+def smtp_configuration_ready(values: dict[str, str]) -> bool:
+    sender = (
+        usable_config_value(values.get("EMAIL_FROM"))
+        or usable_config_value(values.get("SMTP_FROM_EMAIL"))
     )
-    set_env(lines, "DATABASE_URL", database_url)
+    return all((
+        usable_config_value(values.get("SMTP_HOST")),
+        usable_config_value(values.get("SMTP_USERNAME")),
+        usable_config_value(values.get("SMTP_PASSWORD")),
+        sender,
+    ))
 
-    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    if os.name != "nt":
-        ENV_FILE.chmod(0o600)
-
-    print("Local environment configured. Secrets were not displayed.")
-
-    return {
-        "POSTGRES_DB": db_name,
-        "POSTGRES_USER": db_user,
-        "POSTGRES_PORT": str(postgres_port),
-    }
+def prepare_environment() -> dict[str, str]:
+    template = ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+    values = read_env(template)
+    if not (config_directory() / "local.env").exists() and not ENV_FILE.exists():
+        password = secrets.token_urlsafe(32)
+        jwt = secrets.token_hex(32)
+        db_name = "dajis_v2"
+        db_user = values.get("POSTGRES_USER") or "dajis_user"
+        port = 5433
+        while not port_is_available(port) and port < 5533:
+            port += 1
+        if not port_is_available(port):
+            fail("No available PostgreSQL port.")
+        for key, value in {
+            "POSTGRES_DB": db_name, "POSTGRES_USER": db_user, "POSTGRES_PASSWORD": password,
+            "JWT_SECRET_KEY": jwt, "POSTGRES_PORT": str(port),
+            "DATABASE_URL": f"postgresql+psycopg://{quote(db_user, safe='')}:{quote(password, safe='')}@127.0.0.1:{port}/{db_name}",
+        }.items():
+            set_env(template, key, value)
+    target = persist_configuration(ROOT, "\n".join(template) + "\n")
+    values = read_env(target.read_text(encoding="utf-8").splitlines())
+    url = urlsplit(values.get("DATABASE_URL", "").replace("postgresql+psycopg:", "postgresql:", 1))
+    if (url.hostname not in ("127.0.0.1", "localhost") or url.path != "/" + values.get("POSTGRES_DB", "")
+            or url.port != int(values.get("POSTGRES_PORT", "5433"))
+            or unquote(url.username or "") != values.get("POSTGRES_USER")
+            or unquote(url.password or "") != values.get("POSTGRES_PASSWORD")):
+        fail("Database settings disagree. Review the private DAJIS configuration before starting.")
+    print("Private DAJIS configuration ready. Secrets were not displayed.")
+    if not smtp_configuration_ready(values):
+        print("Warning: Configure Gmail SMTP in the private configuration to enable email verification.")
+    return {"POSTGRES_DB": values["POSTGRES_DB"], "POSTGRES_USER": values["POSTGRES_USER"],
+            "POSTGRES_PORT": values.get("POSTGRES_PORT", "5433")}
 
 
 def check_prerequisites() -> None:
@@ -196,6 +206,7 @@ def start_database(db: dict[str, str]) -> None:
 
     existing = subprocess.run(
         check_command,
+        cwd=ROOT,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -207,13 +218,14 @@ def start_database(db: dict[str, str]) -> None:
         )
         return
 
-    run(["docker", "compose", "up", "-d", "postgres"])
+    run(compose_command("up", "-d", "postgres"))
 
     print("\nWaiting for PostgreSQL...", flush=True)
 
     for _ in range(45):
         result = subprocess.run(
             check_command,
+            cwd=ROOT,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -249,6 +261,11 @@ def prepare_backend() -> Path:
     else:
         print("Backend dependencies are already installed.")
 
+    # Verify the actual server accepts the configured credentials before migrations.
+    check = "from app.db.session import engine; from sqlalchemy import text; c=engine.connect(); assert c.execute(text('select current_database()')).scalar_one() == engine.url.database; c.close()"
+    result = subprocess.run([str(python), "-c", check], cwd=BACKEND, capture_output=True)
+    if result.returncode:
+        fail("PostgreSQL authentication failed. Preserve the volume and check the persistent configuration.")
     run([str(python), "-m", "alembic", "upgrade", "head"], cwd=BACKEND)
     return python
 
@@ -263,7 +280,7 @@ def prepare_frontend() -> None:
         or not marker.exists()
         or marker.read_text().strip() != current_hash
     ):
-        run(["npm", "ci"], cwd=FRONTEND)
+        run([NPM, "ci"], cwd=FRONTEND)
         marker.write_text(current_hash, encoding="utf-8")
     else:
         print("Frontend dependencies are already installed.")
@@ -315,6 +332,17 @@ def stop_process(process: subprocess.Popen | None) -> None:
         process.wait()
 
 
+def open_frontend(url: str) -> None:
+    """Open the healthy frontend once, keeping the launcher running on failure."""
+    print(f"Opening DAJIS in your default browser: {url}", flush=True)
+    try:
+        opened = webbrowser.open(url, new=2)
+    except Exception:
+        opened = False
+    if not opened:
+        print(f"Warning: Could not open the browser. Open DAJIS manually: {url}", flush=True)
+
+
 def start_application(python: Path, frontend_port: int) -> None:
     backend = None
     frontend = None
@@ -350,13 +378,14 @@ def start_application(python: Path, frontend_port: int) -> None:
             cwd=FRONTEND,
         )
 
+        frontend_url = f"http://127.0.0.1:{frontend_port}"
         for _ in range(20):
             if frontend.poll() is not None:
                 fail("Frontend stopped during startup.")
 
             try:
                 with urlopen(
-                    f"http://127.0.0.1:{frontend_port}", timeout=2
+                    frontend_url, timeout=2
                 ) as response:
                     if response.status == 200:
                         break
@@ -366,11 +395,12 @@ def start_application(python: Path, frontend_port: int) -> None:
             fail(f"Frontend did not become healthy on port {frontend_port}.")
 
         print("\nDAJIS is running!")
-        print(f"Frontend: http://127.0.0.1:{frontend_port}")
+        print(f"Frontend: {frontend_url}")
         print("Backend:  http://127.0.0.1:8000")
         print("API docs: http://127.0.0.1:8000/docs")
         print("\nPress Ctrl+C to stop the application.")
         print("PostgreSQL will remain running.")
+        open_frontend(frontend_url)
 
         while True:
             if backend.poll() is not None:

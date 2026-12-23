@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     SMTP_USERNAME: str | None = None
     SMTP_PASSWORD: str | None = None
     SMTP_FROM_EMAIL: str | None = None
+    EMAIL_FROM: str | None = None
     SMTP_USE_TLS: bool = True
     PUBLIC_APP_URL: str = "http://localhost:5173"
 
@@ -75,6 +76,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_cookie_security(self):
         url = urlsplit(self.PUBLIC_APP_URL)
+        if self.SMTP_HOST and self.SMTP_HOST.strip().casefold() == "smtp.gmail.com" and not self.SMTP_USE_TLS:
+            raise ValueError("Gmail SMTP requires SMTP_USE_TLS=true.")
         if self.APP_ENV == "production":
             if url.scheme != "https" or not url.hostname or url.username or url.password:
                 raise ValueError("Production PUBLIC_APP_URL must be a valid HTTPS URL.")

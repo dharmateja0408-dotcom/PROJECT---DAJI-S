@@ -27,5 +27,33 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+
+    active_tokens = bind.scalar(sa.text(
+        "SELECT COUNT(*) FROM auth_email_tokens "
+        "WHERE used_at IS NULL AND expires_at > CURRENT_TIMESTAMP"
+    ))
+    if active_tokens:
+        raise RuntimeError(
+            "Cannot downgrade email ownership migration: "
+            f"found {active_tokens} active email token(s). "
+            "Consume or allow them to expire before retrying. "
+            "No schema changes were made."
+        )
+
+    verified_accounts = bind.scalar(sa.text(
+        "SELECT COUNT(*) FROM users "
+        "WHERE email_verified_at IS NOT NULL "
+        "AND email_verified_at <> created_at"
+    ))
+    if verified_accounts:
+        raise RuntimeError(
+            "Cannot downgrade email ownership migration: "
+            f"found {verified_accounts} account(s) with verification "
+            "evidence created after the migration backfill. "
+            "Export and preserve this evidence before retrying. "
+            "No schema changes were made."
+        )
+
     op.drop_table("auth_email_tokens")
     op.drop_column("users", "email_verified_at")

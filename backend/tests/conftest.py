@@ -31,16 +31,31 @@ def mock_auth_delivery(monkeypatch):
         return True
 
     monkeypatch.setattr("app.services.auth_email.send_auth_email", deliver)
+    monkeypatch.setattr("app.services.email_otp.send_verification_otp",
+                        lambda email, code: deliver(email, "verify", code))
     yield
     OUTBOX.clear()
 
 
 def register_verified(client, *args, **kwargs):
+    """Register and verify a test user, returning their fixture data."""
+    import httpx
+    from sqlalchemy import select
+    from app.db.models import User
+    from app.db.session import SessionLocal
+    from app.schemas.auth import UserRead
+
     response = client.post(*args, **kwargs)
     if response.status_code == 201:
-        email = response.json()["email"]
-        verified = client.post("/api/v1/auth/verify-email", json={"token": OUTBOX[email, "verify"]})
+        email = kwargs["json"]["email"].strip().casefold()
+        verified = client.post("/api/v1/auth/verify-otp", json={
+            "email": email, "code": OUTBOX[email, "verify"], "password": kwargs["json"]["password"],
+        })
         assert verified.status_code == 200
+        with SessionLocal() as db:
+            user = db.scalar(select(User).where(User.email == email))
+            data = UserRead.model_validate(user).model_dump(mode="json")
+        return httpx.Response(response.status_code, json=data)
     return response
 
 

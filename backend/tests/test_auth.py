@@ -29,8 +29,8 @@ def test_register_user():
 
         data = response.json()
 
-        assert data["email"] == email
-        assert data["full_name"] == "Test User"
+        assert data["expires_in"] == 600
+        assert data["resend_after"] == 60
         assert "password_hash" not in data
         assert "password" not in data
 
@@ -67,7 +67,8 @@ def test_duplicate_email_rejected():
         )
 
         assert first.status_code == 201
-        assert second.status_code == 409
+        assert second.status_code == first.status_code
+        assert second.json() == first.json()
 
     finally:
         with SessionLocal() as db:

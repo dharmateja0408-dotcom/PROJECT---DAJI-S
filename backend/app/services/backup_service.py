@@ -40,26 +40,51 @@ from app.db.models import (
 )
 
 
-BACKUP_TABLES = [
-    ("stores", Store),
-    ("suppliers", Supplier),
-    ("alert_rules", AlertRule),
-    ("products", Product),
-    ("inventory_snapshots", InventorySnapshot),
-    ("inventory_movements", InventoryMovement),
-    ("sales_line_items", SalesLineItem),
-    ("sales_coverage_declarations", SalesCoverageDeclaration),
-    ("customer_feedback", CustomerFeedback),
-    ("customer_records", CustomerRecord),
-    ("customer_transactions", CustomerTransaction),
-    ("pricing_history", PricingHistory),
-    ("pricing_scenarios", PricingScenario),
-    ("market_competitors", MarketCompetitor),
-    ("market_data_sources", MarketDataSource),
-    ("competitor_candidates", CompetitorCandidate),
-    ("competitor_product_matches", CompetitorProductMatch),
-    ("purchase_orders", PurchaseOrder),
+# Business records only. Authentication, memberships, credentials, private
+# conversations, webhook payloads, audit logs and uploaded file bytes are excluded.
+from app.db.base import Base
+from app.db import models as db_models
+from sqlalchemy import Date, DateTime, Numeric, Uuid
+import os
+import tempfile
+import re
+
+_INCLUDED = frozenset("""
+alert_rules business_alerts competitor_candidates competitor_product_mappings
+competitor_product_matches customer_feedback customer_records customer_transactions
+decision_recommendation_states decision_recommendation_events import_batches
+inventory_movements inventory_snapshots market_competitors market_data_sources
+market_observations owner_briefings pricing_history pricing_scenarios products
+product_availability purchase_orders purchase_order_items sales_coverage_declarations
+sales_line_items sentiment_analyses store_inventory_snapshots stores suppliers
+""".split())
+_MODELS = {m.local_table.name: m.class_ for m in Base.registry.mappers}
+BACKUP_TABLES = [(t.name, _MODELS[t.name]) for t in Base.metadata.sorted_tables if t.name in _INCLUDED]
+SCHEMA_VERSION = "3.0"
+
+_manifest_names = {name for name, _ in BACKUP_TABLES}
+if _manifest_names != _INCLUDED:
+    raise RuntimeError("Backup manifest does not match the registered database tables.")
+
+_missing_ownership = [
+    name for name, model in BACKUP_TABLES
+    if not hasattr(model, "business_id")
 ]
+if _missing_ownership:
+    raise RuntimeError(
+        "Every included backup table must have business_id; "
+        f"missing from: {', '.join(_missing_ownership)}"
+    )
+
+_backup_order = {name: index for index, (name, _) in enumerate(BACKUP_TABLES)}
+for table_name, model in BACKUP_TABLES:
+    for foreign_key in model.__table__.foreign_keys:
+        parent_name = foreign_key.column.table.name
+        if parent_name in _INCLUDED and _backup_order[parent_name] >= _backup_order[table_name]:
+            raise RuntimeError(
+                f"Backup restore order is invalid: {table_name} depends on {parent_name}."
+            )
+
 
 
 def _json_default(value: Any) -> Any:
@@ -94,29 +119,15 @@ def create_business_backup(
     counts: dict[str, int] = {}
 
     for table_name, model in BACKUP_TABLES:
-        rows = db.execute(
-            select(model).where(model.business_id == business_id)
-        ).scalars().all()
-        serialized = [_row_to_dict(r) for r in rows]
+        statement = select(model).where(model.business_id == business_id)
+        serialized = [_row_to_dict(r) for r in db.scalars(statement)]
         tables_data[table_name] = serialized
         counts[table_name] = len(serialized)
-
-    # Integration metadata exported WITHOUT encrypted credentials
-    conn_rows = db.execute(
-        select(IntegrationConnection).where(IntegrationConnection.business_id == business_id)
-    ).scalars().all()
-    safe_conns = []
-    for c in conn_rows:
-        d = _row_to_dict(c)
-        d["encrypted_credentials"] = None
-        safe_conns.append(d)
-    tables_data["integration_connections_metadata"] = safe_conns
-    counts["integration_connections_metadata"] = len(safe_conns)
 
     created_at = datetime.now(timezone.utc)
     backup_id = f"dajis-{business_id.hex[:8]}-{created_at.strftime('%Y%m%dT%H%M%SZ')}-{uuid.uuid4().hex[:6]}"
     payload = {
-        "schema_version": "2.0",
+        "schema_version": SCHEMA_VERSION,
         "backup_id": backup_id,
         "business_id": str(business_id),
         "business_name": business.name,
@@ -131,9 +142,23 @@ def create_business_backup(
     checksum = hashlib.sha256(encoded).hexdigest()
 
     file_path = backup_dir / f"{backup_id}.json"
-    file_path.write_bytes(encoded)
+    backup_dir.chmod(0o700)
+    # Publish the JSON last. Readers never see a partially written backup.
     meta_path = backup_dir / f"{backup_id}.sha256"
-    meta_path.write_text(f"{checksum}  {file_path.name}\n", encoding="utf-8")
+    temporary = []
+    try:
+        for target, content in ((meta_path, f"{checksum}  {file_path.name}\n".encode()), (file_path, encoded)):
+            fd, name = tempfile.mkstemp(dir=backup_dir, prefix=".pending-")
+            temporary.append(name)
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(name, target)
+    finally:
+        for name in temporary:
+            if os.path.exists(name):
+                os.unlink(name)
 
     return {
         "backup_id": backup_id,
@@ -190,26 +215,44 @@ def verify_business_backup(business_id: uuid.UUID, backup_id: str) -> dict[str, 
 
     raw = file_path.read_bytes()
     actual_sha = hashlib.sha256(raw).hexdigest()
-    expected_sha = None
-    checksum_matched = None
-    if meta_path.exists():
-        expected_sha = meta_path.read_text(encoding="utf-8").split()[0].strip()
-        checksum_matched = actual_sha == expected_sha
-
+    if not meta_path.is_file():
+        raise ValueError("Backup checksum is missing.")
+    match = re.fullmatch(r"([0-9a-f]{64})  " + re.escape(file_path.name) + r"\s*", meta_path.read_text(encoding="utf-8"))
+    if not match or match.group(1) != actual_sha:
+        raise ValueError("Backup checksum is invalid.")
+    expected_sha = match.group(1)
+    checksum_matched = True
     data = json.loads(raw.decode("utf-8"))
     if data.get("business_id") != str(business_id):
         raise ValueError("Backup ownership mismatch.")
-
-    tables = data.get("tables", {})
-    table_checks = {
-        name: {
-            "expected": data.get("counts", {}).get(name, 0),
-            "actual": len(rows),
-            "ok": len(rows) == data.get("counts", {}).get(name, 0),
-        }
-        for name, rows in tables.items()
-    }
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("Unsupported backup schema version.")
+    tables, counts = data.get("tables"), data.get("counts")
+    if not isinstance(tables, dict) or not isinstance(counts, dict) or set(tables) != _INCLUDED or set(counts) != _INCLUDED:
+        raise ValueError("Backup table coverage is incomplete.")
+    table_checks = {}
+    for name, model in BACKUP_TABLES:
+        rows = tables[name]
+        if not isinstance(rows, list):
+            raise ValueError("Invalid backup rows.")
+        expected_columns = {column.name for column in model.__table__.columns}
+        if (type(counts[name]) is not int or counts[name] < 0
+                or len(rows) != counts[name]):
+            raise ValueError("Backup row counts do not match.")
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != expected_columns or not row.get("id"):
+                raise ValueError(f"Invalid backup row structure in {name}.")
+            if str(row.get("business_id")) != str(business_id):
+                raise ValueError("Backup row ownership mismatch.")
+            try:
+                for column in model.__table__.columns:
+                    _coerce_column(column, row[column.name])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"Invalid backup value in {name}.") from exc
+        table_checks[name] = {"expected": counts[name], "actual": len(rows), "ok": len(rows) == counts[name]}
     all_tables_ok = all(item["ok"] for item in table_checks.values())
+    if not all_tables_ok:
+        raise ValueError("Backup row counts do not match.")
 
     return {
         "backup_id": safe_id,
@@ -227,6 +270,14 @@ def verify_business_backup(business_id: uuid.UUID, backup_id: str) -> dict[str, 
 def _coerce_column(col: Any, value: Any) -> Any:
     if value is None:
         return None
+    if isinstance(col.type, Uuid) and isinstance(value, str):
+        return uuid.UUID(value)
+    if isinstance(col.type, DateTime) and isinstance(value, str):
+        return datetime.fromisoformat(value)
+    if isinstance(col.type, Date) and isinstance(value, str):
+        return date.fromisoformat(value)
+    if isinstance(col.type, Numeric) and isinstance(value, str):
+        return Decimal(value)
     type_name = col.type.__class__.__name__.lower()
     if "uuid" in type_name and isinstance(value, str):
         return uuid.UUID(value)
@@ -264,9 +315,13 @@ def restore_business_backup_dry_run_or_apply(
         skipped = 0
         for row_dict in rows:
             row_id = uuid.UUID(row_dict["id"]) if "id" in row_dict and row_dict["id"] else None
-            if row_id is not None and db.get(model, row_id) is not None:
-                skipped += 1
-                continue
+            if row_id is not None:
+                existing = db.get(model, row_id)
+                if existing is not None:
+                    if str(existing.business_id) != str(business_id):
+                        raise ValueError("Existing record ownership mismatch; restore aborted.")
+                    skipped += 1
+                    continue
             coerced = {
                 col.name: _coerce_column(col, row_dict.get(col.name))
                 for col in model.__table__.columns
@@ -276,12 +331,13 @@ def restore_business_backup_dry_run_or_apply(
             if not dry_run:
                 db.add(model(**coerced))
             restored += 1
+        if not dry_run:
+            db.flush()
         restored_counts[table_name] = restored
         skipped_existing[table_name] = skipped
 
-    if not dry_run:
-        db.commit()
-
+    # The caller owns the transaction. The API commits restored rows
+    # together with the corresponding audit event.
     return {
         "backup_id": verification["backup_id"],
         "dry_run": dry_run,

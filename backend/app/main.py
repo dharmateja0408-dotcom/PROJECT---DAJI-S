@@ -2,9 +2,10 @@ import asyncio
 import logging
 import time
 import uuid
-from collections import defaultdict
 from contextlib import asynccontextmanager
 
+from fastapi.concurrency import run_in_threadpool
+from app.services.shared_rate_limit import consume_limits, reset_test_limits
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -48,12 +49,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("dajis.api")
 
-_rate_buckets: dict[str, list[float]] = defaultdict(list)
-
-
 def reset_rate_limits() -> None:
-    """Clear in-memory rate-limit buckets (used by automated test isolation)."""
-    _rate_buckets.clear()
+    """Reset only the isolated test database."""
+    reset_test_limits()
 
 
 @asynccontextmanager
@@ -82,7 +80,7 @@ app = FastAPI(
 
 @app.middleware("http")
 async def security_and_observability_middleware(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
+    request_id = uuid.uuid4().hex[:16]
     start = time.perf_counter()
 
     def early_response(status_code, content):
@@ -97,33 +95,23 @@ async def security_and_observability_middleware(request: Request, call_next):
     path = request.url.path
     if path.startswith("/api/v1/") and not path.startswith("/api/v1/health"):
         client_ip = request.client.host if request.client else "unknown"
-        now_ts = time.time()
-        window = _rate_buckets[client_ip]
-        cutoff = now_ts - 60.0
-        if len(_rate_buckets) > 1024:
-            stale_ips = [ip for ip, ts in _rate_buckets.items() if not ts or ts[-1] <= cutoff]
-            for ip in stale_ips:
-                _rate_buckets.pop(ip, None)
-        _rate_buckets[client_ip] = [t for t in window if t > cutoff]
-        if len(_rate_buckets[client_ip]) >= settings.API_RATE_LIMIT_PER_MINUTE:
+        auth = path in {"/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/resend-verification",
+                        "/api/v1/auth/forgot-password", "/api/v1/auth/verify-email", "/api/v1/auth/verify-otp",
+                        "/api/v1/auth/reset-password"}
+        try:
+            limited = await run_in_threadpool(consume_limits, client_ip, auth, settings.API_RATE_LIMIT_PER_MINUTE)
+        except Exception:
+            logger.error("Rate limit storage unavailable")
+            return early_response(503, {"detail": "Service temporarily unavailable."})
+        if limited:
             if request.method == "POST" and path in RECOVERY_RESPONSES:
                 return early_response(200, RECOVERY_RESPONSES[path])
-            return early_response(429, {"detail": "Rate limit exceeded. Please retry shortly.", "request_id": request_id})
-        _rate_buckets[client_ip].append(now_ts)
-        if path in {"/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/resend-verification",
-                    "/api/v1/auth/forgot-password", "/api/v1/auth/verify-email", "/api/v1/auth/reset-password"}:
-            key = f"auth:{client_ip}"
-            attempts = [t for t in _rate_buckets[key] if t > cutoff]
-            if len(attempts) >= 15:
-                if request.method == "POST" and path in RECOVERY_RESPONSES:
-                    return early_response(200, RECOVERY_RESPONSES[path])
-                return early_response(429, {"detail": "Too many authentication requests. Please retry shortly."})
-            _rate_buckets[key] = [*attempts, now_ts]
+            return early_response(429, {"detail": "Too many requests. Please retry shortly."})
 
     try:
         response = await call_next(request)
     except Exception:
-        logger.exception("Unhandled error request_id=%s method=%s path=%s", request_id, request.method, path)
+        logger.error("Unhandled request error request_id=%s method=%s", request_id, request.method)
         return early_response(500, {"detail": "An internal error occurred.", "request_id": request_id})
 
     duration_ms = round((time.perf_counter() - start) * 1000, 1)

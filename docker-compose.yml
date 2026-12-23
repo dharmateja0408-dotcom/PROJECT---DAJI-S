@@ -1,3 +1,5 @@
+name: dajis-v2
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -24,3 +26,4 @@ services:
 
 volumes:
   dajis_postgres_data:
+    name: dajis-v2_dajis_postgres_data

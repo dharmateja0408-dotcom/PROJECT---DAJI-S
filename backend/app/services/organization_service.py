@@ -77,7 +77,7 @@ def create_store(
     return store
 
 
-def upsert_store_inventory(
+def append_store_inventory_observation(
     db: Session,
     *,
     business_id: uuid.UUID,

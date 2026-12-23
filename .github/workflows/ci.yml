@@ -33,6 +33,7 @@ jobs:
       JWT_ALGORITHM: HS256
       JWT_ISSUER: dajis-api
       JWT_AUDIENCE: dajis-client
+      APP_ENV: test
       REFRESH_COOKIE_SECURE: "false"
       OLLAMA_BASE_URL: http://127.0.0.1:11434
       OLLAMA_MODEL: qwen3.5:4b
@@ -62,6 +63,9 @@ jobs:
       - name: Check migration/model consistency
         working-directory: backend
         run: python -m alembic check
+
+      - name: Run launcher tests
+        run: python -m unittest discover -s scripts/tests
 
       - name: Compile backend modules
         working-directory: backend
@@ -98,3 +102,7 @@ jobs:
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint
+
+      - name: Run frontend tests
+        working-directory: frontend
+        run: node --test tests/*.test.mjs

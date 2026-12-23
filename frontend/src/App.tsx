@@ -148,8 +148,8 @@ function App() {
   async function handleSignOut() {
     try {
       await signOut();
-    } catch (error) {
-      console.error("DAJIS server logout failed:", error);
+    } catch {
+      console.error("DAJIS server logout failed.");
     } finally {
       navigate("/login", { replace: true });
     }
