@@ -43,6 +43,10 @@ class User(Base):
         DateTime(timezone=True), nullable=True,
     )
 
+    pending_email_verification: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

@@ -19,15 +19,37 @@ Install the following before starting:
 - Docker Desktop or Docker Engine with Docker Compose
 - A running Docker daemon
 
-### Clone and launch
+### Install or launch on macOS/Linux
 
-Open your terminal and execute:
+Run this in a terminal. It clones into your home directory only if `~/DAJIS` does
+not already exist. If that path is not the expected repository, it stops.
+Running it again uses the existing checkout without nesting another clone.
 
 ```bash
-git clone https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git DAJIS
-cd DAJIS
-python3.12 scripts/dev.py
+(
+  set -e
+  cd "$HOME"
+  if [ ! -e "$HOME/DAJIS" ] && [ ! -L "$HOME/DAJIS" ]; then
+    git clone https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git "$HOME/DAJIS"
+  fi
+  cd "$HOME/DAJIS"
+  [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ] || {
+    echo "DAJIS is not a repository root; stopping." >&2
+    exit 1
+  }
+  [ "$(git remote get-url origin)" = "https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git" ] || {
+    echo "Unexpected DAJIS origin; stopping." >&2
+    exit 1
+  }
+  python3.12 scripts/dev.py
+)
 ```
+
+For an existing installation, open a terminal in the repository root and run
+`python3.12 scripts/dev.py`. Do not run `git clone` from inside DAJIS.
+
+On Windows, use a Linux environment such as WSL with Docker integration and
+the commands above. Native Windows startup has not been verified.
 
 The DAJIS launcher automatically:
 
@@ -41,10 +63,12 @@ The DAJIS launcher automatically:
 8. Installs frontend dependencies using `npm ci`.
 9. Starts the FastAPI backend and React frontend.
 10. Checks that the backend and frontend are responding.
+11. Opens the frontend in a new tab in your default browser.
 
 ### Open DAJIS
 
-Once startup completes, open the frontend URL printed in the terminal.
+Once startup completes, the launcher opens the frontend automatically.
+If the browser cannot be opened, use the frontend URL printed in the terminal.
 
 Default URLs:
 
@@ -56,7 +80,7 @@ Default URLs:
 
 The launcher automatically chooses another available frontend port between 5173 and 5190 if the default port is occupied. Backend port 8000 must be available.
 
-On a fresh installation, register a new DAJIS account and create a business workspace. Existing local accounts and business data are not included in the GitHub clone.
+On a fresh installation, register a new DAJIS account, verify the six-digit code sent to your email, then create a business workspace. Existing local accounts and business data are not included in the GitHub clone.
 
 ### Stopping DAJIS
 
@@ -71,6 +95,30 @@ docker compose stop postgres
 ```
 
 Do not use `docker compose down -v` unless you intentionally want to delete the database volume and its data.
+
+### Local email verification and troubleshooting
+
+For registration, configure Gmail SMTP in the private root `.env`: set
+`SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USE_TLS=true`,
+`SMTP_USERNAME` and `EMAIL_FROM` to your Gmail address, and
+`SMTP_PASSWORD` to a Gmail App Password. Never commit or share the password.
+See the [local development guide](docs/LOCAL_DEVELOPMENT.md#gmail-verification-email-setup)
+for setup and retry instructions. Email delivery requires a working SMTP account.
+
+If port 8000 is occupied, check which process owns it before stopping anything:
+
+```bash
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+```
+
+Stop only your own previous DAJIS launcher with `Ctrl+C`. The frontend can
+select another port; use the URL printed by the launcher. Startup updates the
+local `.env` database settings and runs migrations, so back up important local
+data and review your configuration before launching an existing installation.
+
+DAJIS runs on localhost; this launcher does not publish a public website.
+Inventory calculations requiring unverified stock data remain gated. Local AI
+also requires the optional Ollama service and model described below.
 
 ## Optional: Enable Local AI
 

@@ -14,6 +14,7 @@ import Onboarding from "./pages/Onboarding";
 import BusinessSelection from "./pages/BusinessSelection";
 import Dashboard from "./App";
 import EmailAction from "./pages/EmailAction";
+import OtpVerification from "./pages/OtpVerification";
 
 function LoadingScreen() {
   return (
@@ -150,7 +151,7 @@ export default function AppRouter() {
           </GuestRoute>
         }
       />
-      <Route path="/check-email" element={<EmailAction mode="resend" />} />
+      <Route path="/check-email" element={<OtpVerification />} />
       <Route path="/verify-email" element={<EmailAction mode="verify" />} />
       <Route path="/forgot-password" element={<EmailAction mode="forgot" />} />
       <Route path="/reset-password" element={<EmailAction mode="reset" />} />

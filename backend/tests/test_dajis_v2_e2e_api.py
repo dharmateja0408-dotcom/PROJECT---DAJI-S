@@ -173,7 +173,7 @@ def e2e_cleanup(tmp_path, monkeypatch):
         db.commit()
 
 
-def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup):
+def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup, monkeypatch):
     users, businesses = e2e_cleanup
     suffix = uuid.uuid4().hex[:8]
     owner = _register_and_login(f"owner-{suffix}@example.com", full_name="Owner User")
@@ -255,6 +255,44 @@ def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup):
     assert sq_conn.status_code == 201 and sq_conn.json()["status"] == "pending_auth"
     sq_test = client.post(f"/api/v1/businesses/{biz_id}/integrations/connections/{sq_conn.json()['id']}/test", headers=hdr)
     assert sq_test.status_code == 200 and sq_test.json()["verified"] is False
+
+    # An unauthenticated endpoint response must never verify API credentials.
+    rest_conn = client.post(
+        f"/api/v1/businesses/{biz_id}/integrations/connections",
+        json={
+            "connector_key": "generic_rest_api",
+            "display_name": "Generic REST verification test",
+            "credentials": {
+                "base_url": "https://example.com/api",
+                "api_key": "test-only-key",
+            },
+        },
+        headers=hdr,
+    )
+    assert rest_conn.status_code == 201, rest_conn.text
+    rest_id = rest_conn.json()["id"]
+
+    for status_code in (200, 401, 403, 404, 500):
+        monkeypatch.setattr(
+            "app.services.integrations.engine.probe_endpoint",
+            lambda _url, status=status_code: status,
+        )
+        result = client.post(
+            f"/api/v1/businesses/{biz_id}/integrations/connections/{rest_id}/test",
+            headers=hdr,
+        )
+        assert result.status_code == 200, result.text
+        payload = result.json()
+        assert payload["verified"] is False
+        assert payload["status"] == ("pending_auth" if status_code < 500 else "error")
+
+        checks = {
+            item["name"]: item
+            for item in payload["diagnostics"]["checks"]
+        }
+        assert checks["endpoint_reachability"]["ok"] is True
+        assert checks["endpoint_reachability"]["http_status"] == status_code
+        assert checks["provider_authorization"]["ok"] is False
 
     # 2. Advanced Inventory Intelligence + Supplier + PO
     sup = client.post(f"/api/v1/businesses/{biz_id}/inventory/suppliers", json={"name": "Fresh Agro Foods", "default_lead_time_days": 5}, headers=hdr)
@@ -421,6 +459,69 @@ def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup):
     ver = client.post(f"/api/v1/businesses/{biz_id}/backups/{backup_id}/verify", headers=hdr)
     assert ver.status_code == 200 and ver.json()["valid"] is True and ver.json()["checksum_matched"] is True
 
+    # Keep the original snapshot so each verifier failure can be tested safely.
+    backup_path = settings.BACKUP_STORAGE_DIR / f"{backup_id}.json"
+    checksum_path = settings.BACKUP_STORAGE_DIR / f"{backup_id}.sha256"
+    original_backup = backup_path.read_bytes()
+    original_checksum = checksum_path.read_bytes()
+
+    # Modified backup bytes must fail checksum verification.
+    backup_path.write_bytes(original_backup + b"tampered")
+    tampered = client.post(
+        f"/api/v1/businesses/{biz_id}/backups/{backup_id}/verify", headers=hdr
+    )
+    assert tampered.status_code == 404
+    assert "checksum" in tampered.json()["detail"].lower()
+    backup_path.write_bytes(original_backup)
+
+    # A missing checksum sidecar must fail closed.
+    checksum_path.unlink()
+    missing_checksum = client.post(
+        f"/api/v1/businesses/{biz_id}/backups/{backup_id}/verify", headers=hdr
+    )
+    assert missing_checksum.status_code == 404
+    assert "checksum is missing" in missing_checksum.json()["detail"].lower()
+    checksum_path.write_bytes(original_checksum)
+
+    # Even with a matching checksum, incomplete table coverage must be rejected.
+    incomplete_payload = json.loads(original_backup.decode("utf-8"))
+    incomplete_payload["tables"].pop("stores")
+    incomplete_payload["counts"].pop("stores")
+    incomplete_bytes = json.dumps(
+        incomplete_payload, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    backup_path.write_bytes(incomplete_bytes)
+    incomplete_checksum = hashlib.sha256(incomplete_bytes).hexdigest()
+    checksum_path.write_text(
+        f"{incomplete_checksum}  {backup_path.name}\n", encoding="utf-8"
+    )
+    incomplete = client.post(
+        f"/api/v1/businesses/{biz_id}/backups/{backup_id}/verify", headers=hdr
+    )
+    assert incomplete.status_code == 404
+    assert "coverage is incomplete" in incomplete.json()["detail"].lower()
+
+    # A matching checksum does not make an invalid row schema restorable.
+    malformed_payload = json.loads(original_backup.decode("utf-8"))
+    malformed_payload["tables"]["stores"][0]["unexpected"] = "value"
+    malformed_bytes = json.dumps(
+        malformed_payload, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    backup_path.write_bytes(malformed_bytes)
+    malformed_checksum = hashlib.sha256(malformed_bytes).hexdigest()
+    checksum_path.write_text(
+        f"{malformed_checksum}  {backup_path.name}\n", encoding="utf-8"
+    )
+    malformed = client.post(
+        f"/api/v1/businesses/{biz_id}/backups/{backup_id}/verify", headers=hdr
+    )
+    assert malformed.status_code == 404
+    assert "row structure" in malformed.json()["detail"].lower()
+
+    # Restore the original, valid backup files before testing recovery.
+    backup_path.write_bytes(original_backup)
+    checksum_path.write_bytes(original_checksum)
+
     # Delete a store record, verify dry-run detects 1 missing row, apply restore, verify recovered!
     with SessionLocal() as db:
         s_row = db.get(Store, uuid.UUID(store_id))
@@ -431,8 +532,40 @@ def test_full_dajis_v2_end_to_end_lifecycle(e2e_cleanup):
     dry = client.post(f"/api/v1/businesses/{biz_id}/backups/{backup_id}/restore", json={"dry_run": True}, headers=hdr)
     assert dry.status_code == 200 and dry.json()["would_restore"]["stores"] == 1
 
+    # Dry-run must not write the missing record.
+    with SessionLocal() as db:
+        assert db.get(Store, uuid.UUID(store_id)) is None
+
+    # Simulate an audit failure after restore rows have been flushed.
+    # The API transaction must roll back the restored rows as well.
+    def fail_audit_event(*args, **kwargs):
+        raise RuntimeError("simulated audit write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "app.api.routes.organization.record_audit_event",
+            fail_audit_event,
+        )
+        failed_restore = client.post(
+            f"/api/v1/businesses/{biz_id}/backups/{backup_id}/restore",
+            json={"dry_run": False},
+            headers=hdr,
+        )
+        assert failed_restore.status_code == 500, failed_restore.text
+
+    with SessionLocal() as db:
+        assert db.get(Store, uuid.UUID(store_id)) is None
+
+    # A normal restore should now commit both the record and its audit event.
     applied = client.post(f"/api/v1/businesses/{biz_id}/backups/{backup_id}/restore", json={"dry_run": False}, headers=hdr)
     assert applied.status_code == 200 and applied.json()["restored"]["stores"] == 1
+
+    # Repeating the restore must be idempotent.
+    repeated = client.post(f"/api/v1/businesses/{biz_id}/backups/{backup_id}/restore", json={"dry_run": False}, headers=hdr)
+    assert repeated.status_code == 200
+    assert repeated.json()["total_restored"] == 0
+    assert repeated.json()["restored"]["stores"] == 0
+    assert repeated.json()["skipped_existing"]["stores"] == 1
 
     with SessionLocal() as db:
         recovered = db.get(Store, uuid.UUID(store_id))

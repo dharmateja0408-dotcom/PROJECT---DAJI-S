@@ -31,12 +31,15 @@ Make sure Docker Desktop or the Docker daemon is running before launching DAJIS.
 
 The DAJIS development launcher automates the local setup and startup process.
 
-### Clone the repository
+### Install or reuse the repository
 
-```bash
-git clone https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git DAJIS
-cd DAJIS
-```
+On macOS/Linux, use the safe copy-and-paste command in the README Quick Start.
+It runs from your home directory, clones only when `~/DAJIS` is absent, and
+checks the repository root and origin before launching. Do not clone from
+inside an existing DAJIS checkout. On Windows, use WSL with Docker integration;
+native Windows startup has not been verified.
+
+For an existing checkout, enter its root directory first.
 
 ### Launch DAJIS
 
@@ -59,8 +62,10 @@ The launcher automatically:
 9. Starts the FastAPI backend.
 10. Starts the React frontend using Vite.
 11. Checks that the backend and frontend are responding.
+12. Opens the selected frontend URL in a new tab in the default browser.
 
-The launcher displays the frontend URL when startup succeeds.
+The launcher displays the frontend URL when startup succeeds. If opening the
+browser fails, it prints a warning and the URL for manual use. DAJIS keeps running.
 
 ### Open the application
 
@@ -74,7 +79,7 @@ The default local addresses are:
 
 The frontend launcher selects another available port between `5173` and `5190` when the default frontend port is occupied.
 
-Backend port `8000` must be available.
+Backend port `8000` must be available. On macOS/Linux, use `lsof -nP -iTCP:8000 -sTCP:LISTEN` to identify the listener. Stop only your own previous DAJIS launcher with `Ctrl+C`.
 
 The PostgreSQL host port defaults to `5433`. The launcher can select another available port when necessary and configures the local database connection accordingly.
 
@@ -85,9 +90,9 @@ A fresh Git clone does not include another developer's local database, accounts,
 On first launch:
 
 1. Open the DAJIS frontend.
-2. Register a new account.
-3. Create a business workspace.
-4. Sign in and begin using the application.
+2. Configure email delivery as described under [Gmail verification email setup](#gmail-verification-email-setup).
+3. Register and verify the six-digit code sent to your email.
+4. Sign in and create a business workspace.
 
 ## Stopping DAJIS
 
@@ -303,6 +308,34 @@ Do not downgrade migrations or delete database volumes casually.
 
 The complete validation process is documented in the [Release Checklist](RELEASE_CHECKLIST.md).
 
+## Gmail verification email setup
+
+Registration sends a six-digit code through SMTP. Password recovery continues
+to use an email link. Codes expire after ten minutes and can be resent after
+60 seconds. An unsuccessful delivery leaves the account pending so the user
+can request another code.
+
+1. Enable 2-Step Verification on the Gmail account and create an App Password
+   in the Google Account security settings. Some managed accounts restrict
+   App Passwords. Ask your administrator if the option is unavailable.
+2. Edit your existing root `.env` locally. Set `SMTP_HOST=smtp.gmail.com`,
+   `SMTP_PORT=587`, `SMTP_USE_TLS=true`, and set `SMTP_USERNAME` and
+   `EMAIL_FROM` to the Gmail address. Set `SMTP_PASSWORD` to the App Password.
+   Existing installations may also use `SMTP_FROM_EMAIL` as a fallback.
+3. Keep the file private and out of Git. Do not put the App Password in source
+   code or terminal commands. Set `PUBLIC_APP_URL` to the frontend origin.
+4. Back up the local database before applying the new migration. Start DAJIS
+   from the project root with `python3.12 scripts/dev.py`. The launcher applies
+   migrations to the configured local database.
+5. Open the frontend URL printed by the launcher, register with a mailbox you
+   control, enter the received code, and sign in. If delivery fails, check the
+   Gmail settings and request a new code after the cooldown.
+
+Verification also checks the registration password. The browser keeps it in
+memory for up to ten minutes during registration. After a page reload, enter
+the password again. This prevents someone from activating a pending account
+with a password chosen by another person.
+
 ## Important Notes
 
 - DAJIS is intended for local development and academic evaluation.
@@ -315,3 +348,44 @@ The complete validation process is documented in the [Release Checklist](RELEASE
 ---
 
 DAJIS — Retail Intelligence for Better Business Decisions.
+
+## Persistent configuration and recovery
+
+The launcher stores local configuration in `~/Library/Application Support/DAJIS/local.env`
+on macOS and `$XDG_CONFIG_HOME/DAJIS/local.env` on Linux, defaulting to
+`~/.config/DAJIS/local.env`. Keep this file private. Existing checkout
+configuration is copied without changing the original. A fresh checkout links
+its `.env` to the persistent file. Conflicting copies stop startup so you can
+reconcile them securely. Configure Gmail in the persistent file before starting
+a fresh checkout. For an existing checkout, reconcile both copies securely.
+
+The Compose project is `dajis-v2` and its PostgreSQL volume is
+`dajis-v2_dajis_postgres_data`. Deleting only the checkout leaves these and
+the persistent configuration intact. Clone again with the README command.
+If credentials disagree with an existing volume, preserve the volume and
+recover the matching configuration from a private backup. Do not delete volumes
+to resolve authentication failures. The launcher checks database authentication
+before applying migrations. This setup serves localhost only.
+
+## Logical backup coverage
+
+Version 3 logical backups include 29 business-scoped tables listed in
+`backend/app/services/backup_service.py`, serialized in foreign-key order.
+Businesses, users, memberships, integration credentials and events, private
+conversations, audit logs and uploaded file bytes are excluded. Logical restore
+is for recovery in the original database: the business and referenced users
+must still exist with their original IDs. It is not a portable business export
+or cross-installation migration. The JSON backup files are not encrypted;
+restrict access to the backup directory. SHA-256 sidecars detect changes only
+while the sidecars remain trusted. Retain separate PostgreSQL and uploaded-file
+backups for complete recovery. Older logical backups require a reviewed
+conversion and are rejected by the new verifier.
+
+## Credential rotation
+
+A PostgreSQL password change requires coordinated updates to the role,
+persistent configuration and running services. Back up the database first.
+JWT rotation invalidates existing access tokens and may affect stored encrypted
+integration credentials when no separate encryption key is configured.
+Preserve the old encryption key securely before rotating. Stop and restart
+affected services in a controlled maintenance window and verify recovery.

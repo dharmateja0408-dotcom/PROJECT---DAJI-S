@@ -3,14 +3,15 @@ field mapping, normalization, idempotent webhook ingestion, sync history & retry
 """
 
 import uuid
+import http.client
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-import httpx
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.services.integrations.endpoint_security import UnsafeEndpoint, probe_endpoint
 from app.core.security_utils import seal_credentials, unseal_credentials, verify_webhook_signature
 from app.db.models import (
     ImportBatch,
@@ -87,6 +88,12 @@ def create_connection(
     spec = get_connector(connector_key)
     if spec is None:
         raise IntegrationError(f"Unsupported connector: {connector_key}")
+
+    if store_id is not None:
+        from app.db.models import Store
+        store = db.scalar(select(Store.id).where(Store.id == store_id, Store.business_id == business_id))
+        if store is None:
+            raise IntegrationError("Store not found for this business.")
 
     sealed = None
     hint = None
@@ -243,18 +250,36 @@ def test_connectivity(
             else:
                 diagnostics["checks"].append({"name": "required_fields", "ok": True})
                 base_url = creds.get("base_url") or creds.get("store_url") or creds.get("endpoint_url") or creds.get("bridge_url")
-                if base_url and str(base_url).startswith(("https://", "http://")):
+                if base_url:
                     try:
-                        with httpx.Client(timeout=5.0) as client:
-                            resp = client.get(str(base_url))
-                        ok = resp.status_code < 500
-                        diagnostics["checks"].append({"name": "endpoint_reachability", "ok": ok, "http_status": resp.status_code})
-                        verified = ok
-                        if not ok:
-                            error_message = f"Remote endpoint returned HTTP {resp.status_code}."
-                    except Exception as exc:
-                        diagnostics["checks"].append({"name": "endpoint_reachability", "ok": False, "error": str(exc)[:200]})
-                        error_message = f"Endpoint unreachable: {str(exc)[:180]}"
+                        status_code = probe_endpoint(str(base_url))
+                        diagnostics["checks"].append({
+                            "name": "endpoint_reachability",
+                            "ok": True,
+                            "http_status": status_code,
+                        })
+                        diagnostics["checks"].append({
+                            "name": "provider_authorization",
+                            "ok": False,
+                            "detail": (
+                                "Endpoint reachability does not authenticate provider "
+                                "credentials. A provider-specific authorization check "
+                                "is required."
+                            ),
+                        })
+                        if status_code >= 500:
+                            error_message = (
+                                "Remote endpoint returned a server error; "
+                                "provider authorization was not verified."
+                            )
+                        else:
+                            error_message = (
+                                "Pending provider authorization: endpoint reachability "
+                                "does not verify credentials."
+                            )
+                    except (UnsafeEndpoint, OSError, ValueError, http.client.HTTPException):
+                        error_message = "Endpoint must be reachable over public HTTPS without redirects."
+                        diagnostics["checks"].append({"name": "endpoint_reachability", "ok": False})
                 else:
                     # External commercial connectors without a live probe stay pending_auth unless externally verified.
                     diagnostics["checks"].append({
@@ -264,8 +289,8 @@ def test_connectivity(
                     })
                     error_message = "Pending live authorization verification with external provider."
     except Exception as exc:
-        error_message = str(exc)[:300]
-        diagnostics["checks"].append({"name": "exception", "ok": False, "error": error_message})
+        error_message = "Integration verification failed."
+        diagnostics["checks"].append({"name": "exception", "ok": False})
 
     finished = datetime.now(timezone.utc)
     if verified:

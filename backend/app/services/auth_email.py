@@ -20,6 +20,23 @@ RESEND_INTERVAL = timedelta(seconds=60)
 logger = logging.getLogger(__name__)
 
 
+def _usable_setting(value: str | None) -> str | None:
+    if not value:
+        return None
+    cleaned = value.strip()
+    folded = cleaned.casefold()
+    if folded.startswith("replace-with") or folded == "your-gmail-address@gmail.com":
+        return None
+    return cleaned
+
+
+def configured_sender() -> str | None:
+    return (
+        _usable_setting(settings.EMAIL_FROM)
+        or _usable_setting(settings.SMTP_FROM_EMAIL)
+    )
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -27,30 +44,40 @@ def token_hash(token: str) -> str:
 def send_auth_email(email: str, purpose: str, token: str) -> bool:
     base = settings.PUBLIC_APP_URL.rstrip("/")
     url = urlsplit(base)
-    if (not settings.SMTP_HOST or not settings.SMTP_FROM_EMAIL
+    if (not _usable_setting(settings.SMTP_HOST) or not configured_sender()
             or not url.netloc or url.scheme not in ("http", "https")
             or (url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1"))):
         return False
     path = "/verify-email" if purpose == "verify" else "/reset-password"
     message = EmailMessage()
-    message["From"] = settings.SMTP_FROM_EMAIL
     message["To"] = email
     message["Subject"] = "Verify your DAJIS email" if purpose == "verify" else "Reset your DAJIS password"
     message.set_content(f"Open this link within 30 minutes to continue:\n{base}{path}#token={token}\n"
                         "If you did not request this, ignore this email.")
+    return deliver_message(message)
+
+
+def deliver_message(message: EmailMessage) -> bool:
+    sender = configured_sender()
+    host = _usable_setting(settings.SMTP_HOST)
+    username = _usable_setting(settings.SMTP_USERNAME)
+    password = _usable_setting(settings.SMTP_PASSWORD)
+    if not host or not sender or ((username is None) != (password is None)):
+        return False
+    message["From"] = sender
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=8) as server:
+        with smtplib.SMTP(host, settings.SMTP_PORT, timeout=8) as server:
             if settings.SMTP_USE_TLS:
                 server.starttls(context=ssl.create_default_context())
-            if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:
-                server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+            if username is not None and password is not None:
+                server.login(username, password)
             server.send_message(message)
         return True
     except (OSError, smtplib.SMTPException):
         return False
 
 
-def issue_email_token(db: Session, user: User, purpose: str, *, new_registration: bool = False) -> None:
+def issue_email_token(db: Session, user: User, purpose: str) -> None:
     # Serialize requests for the same account, including initial registration.
     db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
     record = db.execute(select(AuthEmailToken).where(
@@ -84,13 +111,11 @@ def issue_email_token(db: Session, user: User, purpose: str, *, new_registration
 
     # Invalidate only this issuance, preserving any newer concurrent token.
     try:
-        locked_user = db.scalar(select(User).where(User.id == user_id).with_for_update())
-        removed = db.execute(delete(AuthEmailToken).where(
+        db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+        db.execute(delete(AuthEmailToken).where(
             AuthEmailToken.user_id == user_id, AuthEmailToken.purpose == purpose,
             AuthEmailToken.token_hash == digest, AuthEmailToken.used_at.is_(None),
-        )).rowcount
-        if new_registration and removed and locked_user and locked_user.email_verified_at is None:
-            db.delete(locked_user)
+        ))
         db.commit()
     except Exception:
         db.rollback()

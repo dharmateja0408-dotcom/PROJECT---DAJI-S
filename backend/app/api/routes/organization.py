@@ -23,7 +23,7 @@ from app.services.organization_service import (
     create_store,
     get_branch_comparison,
     list_stores,
-    upsert_store_inventory,
+    append_store_inventory_observation,
 )
 
 router = APIRouter(prefix="/api/v1/businesses", tags=["Organization, Stores & Security"])
@@ -106,7 +106,7 @@ def create_store_endpoint(
 
 
 @router.post("/{business_id}/stores/{store_id}/inventory", status_code=status.HTTP_201_CREATED)
-def upsert_store_inventory_endpoint(
+def append_store_inventory_observation_endpoint(
     business_id: uuid.UUID,
     store_id: uuid.UUID,
     payload: StoreInventoryPayload,
@@ -114,7 +114,7 @@ def upsert_store_inventory_endpoint(
     db: Session = Depends(get_db),
 ):
     try:
-        snap = upsert_store_inventory(db, business_id=business_id, store_id=store_id, **payload.model_dump())
+        snap = append_store_inventory_observation(db, business_id=business_id, store_id=store_id, **payload.model_dump())
         return {"id": str(snap.id), "sku": snap.sku, "quantity_on_hand": str(snap.quantity_on_hand)}
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

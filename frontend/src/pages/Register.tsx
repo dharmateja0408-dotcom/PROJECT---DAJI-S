@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../auth/AuthContext";
 import "./Auth.css";
+import { rememberRegistration } from "../lib/otp";
 
 export default function Register() {
   const { register } = useAuth();
@@ -38,7 +39,8 @@ export default function Register() {
         password,
       });
 
-      navigate("/check-email", { state: { email: email.trim() } });
+      rememberRegistration(email, password);
+      navigate("/check-email", { state: { email: email.trim(), requestedAt: Date.now() } });
     } catch (err) {
       if (axios.isAxiosError(err)) {
         const detail = err.response?.data?.detail;

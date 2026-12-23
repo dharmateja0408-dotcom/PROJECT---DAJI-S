@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -20,6 +22,7 @@ from app.db.models import AuthRefreshToken, AuthSession, User
 from app.db.session import SessionLocal, get_db
 from app.schemas.auth import EmailRequest, EmailTokenRequest, PasswordResetRequest, Token, UserLogin, UserRead, UserRegister
 from app.services.auth_email import consume_email_token, issue_email_token
+from app.services.email_otp import INVALID_CODE, issue_verification_otp, verify_registration_otp
 
 router = APIRouter(
     prefix="/api/v1/auth",
@@ -45,9 +48,13 @@ def process_recovery_email(email: str, purpose: str) -> None:
             user = db.execute(select(User).where(
                 func.lower(User.email) == email,
             ).with_for_update()).scalar_one_or_none()
-            if not user or not user.is_active:
+            if not user or (not user.is_active and not (
+                purpose == "verify" and user.pending_email_verification
+            )):
                 return
-            if (purpose == "verify" and user.email_verified_at is None) or (
+            if purpose == "verify" and user.email_verified_at is None:
+                issue_verification_otp(db, user)
+            elif (
                 purpose == "reset" and user.email_verified_at is not None
             ):
                 issue_email_token(db, user, purpose)
@@ -142,11 +149,11 @@ def create_login_session(
 
 @router.post(
     "/register",
-    response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
 )
 def register_user(
     payload: UserRegister,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     email = str(payload.email).strip().casefold()
@@ -155,33 +162,60 @@ def register_user(
         select(User.id).where(func.lower(User.email) == email)
     ).scalar_one_or_none()
 
+    result = {"message": "If registration is eligible, a verification code will be sent.",
+              "expires_in": 600, "resend_after": 60}
+    hashed_password = hash_password(payload.password)
     if existing_user is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
-        )
+        user = db.scalar(select(User).where(User.id == existing_user).with_for_update())
+        if user and user.pending_email_verification and user.email_verified_at is None:
+            # A fresh registration replaces the pending password only with a
+            # newly issued code. The cooldown rolls back both changes.
+            user.password_hash = hashed_password
+            issue_verification_otp(db, user, background_tasks)
+        return result
 
     user = User(
         email=email,
         full_name=payload.full_name,
-        password_hash=hash_password(payload.password),
+        password_hash=hashed_password,
+        is_active=False,
+        pending_email_verification=True,
     )
 
     db.add(user)
 
     try:
         db.flush()
-        issue_email_token(db, user, "verify", new_registration=True)
-        db.refresh(user)
+        issue_verification_otp(db, user, background_tasks)
 
-    except IntegrityError as exc:
+    except IntegrityError:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
-        ) from exc
+        return result
 
-    return user
+    return result
+
+
+@router.post("/verify-otp")
+async def verify_otp(request: Request):
+    # Parse explicitly so validation errors never echo a submitted code.
+    try:
+        body = await request.json()
+        email = str(TypeAdapter(EmailStr).validate_python(body["email"])).strip().casefold()
+        code = body["code"]
+        password = body["password"]
+        if not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise ValueError()
+        if not isinstance(password, str) or not 12 <= len(password) <= 128:
+            raise ValueError()
+    except (ValueError, TypeError, KeyError, ValidationError):
+        raise HTTPException(400, INVALID_CODE) from None
+
+    def verify():
+        with SessionLocal() as db:
+            verify_registration_otp(db, email, code, password)
+
+    await run_in_threadpool(verify)
+    return {"message": "Email verified. You can now sign in."}
 
 
 @router.post("/verify-email")
@@ -236,15 +270,18 @@ def login_user(
 
     password_valid = verify_password(payload.password, stored_hash)
 
-    if user is None or not password_valid or not user.is_active:
+    if user is None or not password_valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if user.email_verified_at is None:
+    if user.email_verified_at is None and (user.is_active or user.pending_email_verification):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Verify your email before signing in.")
+    if not user.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password.",
+                            headers={"WWW-Authenticate": "Bearer"})
 
     return create_login_session(db, user, response)
 

@@ -105,3 +105,5 @@ __all__ = [
     "User",
     "VoiceSession",
 ]
+
+from app.db.models.rate_limit import RateLimitEvent
