@@ -423,27 +423,60 @@ docker compose version
 
 Start Docker Desktop before launching DAJIS.
 
-### Step 2: Clone the Repository
+### Step 2: Clone or Reuse the Repository and Launch DAJIS
+
+Run the following block in Terminal from any directory. It uses `~/DAJIS` as the checkout location and starts the application after validating the repository:
 
 ```bash
-git clone https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git
+(
+  REPO_URL="https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git"
+  TARGET="$HOME/DAJIS"
 
-cd PROJECT---DAJI-S
+  if [ -e "$TARGET" ]; then
+    ORIGIN="$(git -C "$TARGET" remote get-url origin 2>/dev/null)" || {
+      printf 'Safety stop: %s exists but is not a Git checkout with an origin.\n' "$TARGET" >&2
+      exit 1
+    }
+    case "$ORIGIN" in
+      "https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git"|"https://github.com/dharmateja0408-dotcom/PROJECT---DAJI-S"|"git@github.com:dharmateja0408-dotcom/PROJECT---DAJI-S.git"|"ssh://git@github.com/dharmateja0408-dotcom/PROJECT---DAJI-S.git")
+        ;;
+      *)
+        printf 'Safety stop: unexpected Git origin for %s: %s\n' "$TARGET" "$ORIGIN" >&2
+        exit 1
+        ;;
+    esac
+  else
+    git clone "$REPO_URL" "$TARGET" || exit 1
+  fi
+
+  cd "$TARGET" || exit 1
+  REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    printf 'Safety stop: could not verify the Git repository root.\n' >&2
+    exit 1
+  }
+  CURRENT_DIR="$(pwd -P)"
+  if [ "$REPO_ROOT" != "$CURRENT_DIR" ]; then
+    printf 'Safety stop: expected the repository root %s, but Git reported %s.\n' "$CURRENT_DIR" "$REPO_ROOT" >&2
+    exit 1
+  fi
+
+  python3.12 scripts/dev.py
+)
 ```
 
-### Step 3: Launch DAJIS
+The block clones the repository only when `~/DAJIS` does not exist. If that path already exists, it checks that the Git origin belongs to this DAJIS repository and confirms that startup is being run from the repository root. It stops rather than overwriting an unrelated directory or checkout.
 
-Run the official development launcher:
+For an existing checkout, the block does **not** pull changes, switch branches, reset files, or delete local data. It launches the currently checked-out version. Review and update the checkout deliberately before starting when you need the latest repository version.
+
+If you are already in the verified repository root, the direct launcher command is:
 
 ```bash
 python3.12 scripts/dev.py
 ```
 
-The launcher handles local configuration, PostgreSQL startup, backend environment setup, dependencies, database migrations, frontend dependencies, and application startup.
+The launcher prepares private local configuration, starts or reuses PostgreSQL, creates the backend virtual environment, installs required backend and frontend dependencies, checks database connectivity, applies Alembic migrations, starts FastAPI and Vite, checks service health, and attempts to open DAJIS in your default browser.
 
-It also performs health checks and attempts to open the frontend automatically.
-
-### Step 4: Open DAJIS
+### Step 3: Open DAJIS
 
 Default local URLs:
 
@@ -453,9 +486,13 @@ Default local URLs:
 | Backend API | http://127.0.0.1:8000 |
 | API Documentation | http://127.0.0.1:8000/docs |
 
-The launcher can select another available frontend port if port 5173 is occupied. Use the URL displayed in the terminal.
+The launcher can select another available frontend port between `5173` and `5190` when the default is occupied. Always use the frontend URL printed by the launcher.
 
-### Step 5: Register and Verify
+### Step 4: Register and Verify
+
+Before registering, configure email delivery as described in [Gmail verification email setup](docs/LOCAL_DEVELOPMENT.md#gmail-verification-email-setup). Use a Gmail App Password when following that guide; do not use your normal Gmail password. Keep SMTP credentials in the private local configuration and never commit them to Git.
+
+If SMTP is not configured, the core application can start, but DAJIS cannot deliver registration OTP or account-recovery emails.
 
 1. Open the DAJIS frontend.
 2. Register a new account.
@@ -463,8 +500,6 @@ The launcher can select another available frontend port if port 5173 is occupied
 4. Log in.
 5. Create a business workspace.
 6. Start uploading business datasets.
-
-Email verification requires correctly configured SMTP settings.
 
 ### Important Database Safety Notice
 
